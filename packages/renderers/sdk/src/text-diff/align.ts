@@ -5,7 +5,8 @@
 // (or, where that would cost more, a table of every point's distance does). Either answers "how many edits from
 // here?" for any point, so a walk from the start can take, at each point, the first move of its preferred order that
 // stays on a shortest path: one search, and a tie-break is an order of moves.
-import {alignBudget, alignMaxDistance, alignTableCells} from '../constants.js'
+import {alignBudget, alignMaxDistance} from '../constants.js'
+import {distances, type Distances} from './distances.js'
 
 /** One step of an alignment: an item both sequences keep, or one only `before` or only `after` has, by its index. */
 export type AlignStep = {op: 'same'; before: number; after: number} | {op: 'removed'; before: number} | {op: 'added'; after: number}
@@ -53,106 +54,6 @@ const readingOrder: MoveOrder = ['same', 'removed', 'added']
 const classicOrder: MoveOrder = ['added', 'removed', 'same']
 
 /**
- * One round of Myers' search: for each diagonal `k` (a point's `i - j`) of the round's parity, the least `i` on it from
- * which the end is at most the round's number of edits away, or -1 when none is. Such points run from there to the
- * diagonal's end, since a step down a diagonal never lengthens the rest of the way.
- */
-interface Frontier {
-  /** The first diagonal the round holds; it holds every other one from there. */
-  low: number
-  /** For `low` and every other diagonal after it, the least `i`, or -1. */
-  least: Int32Array
-}
-
-/** The least `i` on diagonal `k` within a round's edits of the end, or `Infinity` when no point is. */
-function leastOn(frontier: Frontier | undefined, k: number): number {
-  const offset = k - (frontier?.low ?? k)
-  if (!frontier || offset < 0 || offset % 2 !== 0) return Infinity
-  const least = frontier.least[offset / 2] ?? -1
-  return least < 0 ? Infinity : least
-}
-
-/** How far the points of an edit graph are from its end. */
-interface Distances {
-  /** The start's distance from the end: how many edits the alignment makes. */
-  start: number
-  /** Whether (i, j) is at most `d` edits from the end. */
-  within: (d: number, i: number, j: number) => boolean
-}
-
-/**
- * Myers' search, from the end of the edit graph back towards its start: adds rounds to `rounds` (round `d` holding the
- * points at most `d` edits from the end) until one reaches the start, and says whether one did within `limit` edits.
- */
-function search(a: Int32Array, b: Int32Array, limit: number, rounds: Frontier[]): boolean {
-  const n = a.length
-  const m = b.length
-  const end = n - m
-  for (let round = rounds.length; round <= limit; round++) {
-    // The diagonals a round reaches share its parity and lie within the graph, from -m to n.
-    const low = Math.max(end - round, -m + ((end - round + m) & 1))
-    const high = Math.min(end + round, n - ((n - end - round) & 1))
-    const least = new Int32Array(Math.max(0, (high - low) / 2 + 1)).fill(-1)
-    const previous = rounds[round - 1]
-    for (let k = low; k <= high; k += 2) {
-      // A point (i, j) needs 0 <= i <= n and 0 <= j = i - k <= m.
-      const first = Math.max(0, k)
-      const last = Math.min(n, m + k)
-      let i = round === 0 ? n : leastOn(rounds[round - 2], k)
-      // A removal from (i, j) steps to (i + 1, j), on diagonal k + 1; an addition to (i, j + 1), on k - 1.
-      const removal = Math.max(leastOn(previous, k + 1) - 1, first)
-      if (removal + 1 <= n && removal - k <= m) i = Math.min(i, removal)
-      const addition = Math.max(leastOn(previous, k - 1), first)
-      if (addition - k + 1 <= m && addition <= n) i = Math.min(i, addition)
-      if (i > last) continue
-      while (i > 0 && i - k > 0 && a[i - 1] === b[i - k - 1]) i--
-      least[(k - low) / 2] = i
-    }
-    rounds.push({low, least})
-    if (leastOn(rounds[round], 0) === 0) return true
-  }
-  return false
-}
-
-/** The distances a search that reached the start found. */
-const searchedDistances = (rounds: readonly Frontier[]): Distances => ({
-  start: rounds.length - 1,
-  within: (d, i, j) => d >= 0 && leastOn(rounds[d], i - j) <= i,
-})
-
-/** Every point's distance from the end, in a table: how many items the sequences from it on keep in common. */
-function tableDistances(a: Int32Array, b: Int32Array): Distances {
-  const n = a.length
-  const m = b.length
-  const width = m + 1
-  const common = new Uint32Array((n + 1) * width)
-  const at = (i: number, j: number) => common[i * width + j] ?? 0
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) common[i * width + j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1))
-  }
-  const distance = (i: number, j: number) => n - i + (m - j) - 2 * at(i, j)
-  return {start: distance(0, 0), within: (d, i, j) => distance(i, j) <= d}
-}
-
-/**
- * How far each point of the edit graph of `a` and `b`, neither empty, is from its end, or `undefined` when its start is
- * more than `limit` edits away. Myers' search costs about `n + m` a round, the table of every point `n × m` in all: it
- * searches while that is cheaper, then fills the table when it is no larger than `alignTableCells`, else searches on.
- */
-function distances(a: Int32Array, b: Int32Array, limit: number): Distances | undefined {
-  const cells = a.length * b.length
-  const cheaper = Math.min(limit, Math.floor(cells / (a.length + b.length)))
-  const rounds: Frontier[] = []
-  if (search(a, b, cheaper, rounds)) return searchedDistances(rounds)
-  if (cheaper === limit) return undefined
-  if (cells <= alignTableCells) {
-    const table = tableDistances(a, b)
-    return table.start <= limit ? table : undefined
-  }
-  return search(a, b, limit, rounds) ? searchedDistances(rounds) : undefined
-}
-
-/**
  * The steps along a shortest path from the start of the edit graph to its end, at each point taking the first move of
  * `order` that stays on one.
  */
@@ -196,7 +97,12 @@ function align(a: Int32Array, b: Int32Array, limit: number, ties: AlignTies): Al
   const reversedA = a.toReversed()
   const reversedB = b.toReversed()
   const far = distances(reversedA, reversedB, limit)
-  return far && walk(reversedA, reversedB, far, classicOrder).map(step => mirrored(step, a.length, b.length)).toReversed()
+  return (
+    far &&
+    walk(reversedA, reversedB, far, classicOrder)
+      .map(step => mirrored(step, a.length, b.length))
+      .toReversed()
+  )
 }
 
 /** A step of a middle at its place in the whole sequences, `start` items in. */
@@ -256,6 +162,20 @@ export function alignSequences<T>(
   }
   for (let index = 0; index < a.length - endA; index++) steps.push({op: 'same', before: endA + index, after: endB + index})
   return {steps, minimal: middle !== undefined || !searched}
+}
+
+/** An alignment step with its item: one both sequences keep or `before` alone has (from `before`), or one `after` adds. */
+export interface AlignedItem<T> {
+  op: AlignStep['op']
+  item: T
+}
+
+/** An alignment's steps with their items (`AlignedItem`), for a caller that reads the items rather than their indices. */
+export function alignedItems<T>(before: readonly T[], after: readonly T[], steps: readonly AlignStep[]): AlignedItem<T>[] {
+  return steps.flatMap(step => {
+    const items = step.op === 'added' ? after.slice(step.after, step.after + 1) : before.slice(step.before, step.before + 1)
+    return items.map(item => ({op: step.op, item}))
+  })
 }
 
 /**

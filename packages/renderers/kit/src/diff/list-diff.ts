@@ -1,6 +1,6 @@
 // An ordered diff of two lists of prose items (`listDiff`): each item kept, removed or added in list order, and a
 // removed item paired with the added one that rewords it.
-import {alignSequences, wordDiff, type AlignOptions} from '@githubnext/projections-renderer-sdk/presentation'
+import {alignedItems, alignSequences, wordDiff, type AlignOptions} from '@githubnext/projections-renderer-sdk/presentation'
 import {listDiffMaxItems, listPairComparisons, listPairedShare} from '../constants.js'
 
 /** One item of `listDiff`, in list order. */
@@ -51,9 +51,7 @@ const endsOnly: AlignOptions = {trim: true, maxDistance: 0}
  */
 export function alignItems(before: readonly string[], after: readonly string[], limit = listDiffMaxItems): Step[] {
   const options = before.length > limit || after.length > limit ? endsOnly : wholeSearch
-  return alignSequences(before, after, String, options).steps.map(step =>
-    step.op === 'added' ? {op: step.op, text: after[step.after] ?? ''} : {op: step.op, text: before[step.before] ?? ''},
-  )
+  return alignedItems(before, after, alignSequences(before, after, String, options).steps).map(({op, item}) => ({op, text: item}))
 }
 
 /** How many word-diff comparisons `pairRewords` may still make, across every stretch of one `listDiff`. */

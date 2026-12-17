@@ -59,13 +59,14 @@ export function mergeOverloads(a: readonly Overload[], b: readonly Overload[]): 
   let removed: Overload[] = [],
     added: Overload[] = []
   for (const step of alignSequences(a, b, overload => overload.text, unlimited).steps) {
-    if (step.op === 'removed') removed.push(a[step.before]!)
-    else if (step.op === 'added') added.push(b[step.after]!)
-    else {
-      steps.push(...changedOverloads(removed, added), {before: a[step.before]!, after: b[step.after]!})
+    const before = step.op === 'added' ? undefined : a[step.before]
+    const after = step.op === 'removed' ? undefined : b[step.after]
+    if (before && after) {
+      steps.push(...changedOverloads(removed, added), {before, after})
       removed = []
       added = []
-    }
+    } else if (before) removed.push(before)
+    else if (after) added.push(after)
   }
   steps.push(...changedOverloads(removed, added))
   return steps

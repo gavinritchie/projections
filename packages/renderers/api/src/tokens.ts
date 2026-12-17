@@ -1,6 +1,6 @@
 // Signature text as tokens, and how alike two texts' tokens are.
 
-import {alignSequences, type AlignLimits} from '@githubnext/projections-renderer-sdk/presentation'
+import {alignedItems, alignSequences, type AlignLimits} from '@githubnext/projections-renderer-sdk/presentation'
 import {membersOf} from './members.js'
 import {tokenize} from './tokenize.js'
 import {tokenBudget, tokenWorkFactor} from './constants.js'
@@ -22,10 +22,7 @@ export interface TokenStep {
 /** Two lists of texts merged by their longest common subsequence (the SDK's `alignSequences`), removals before the additions that replace them. */
 function commonSteps(a: readonly string[], b: readonly string[], step: (text: string, kind: TokenStep['kind']) => void): void {
   // The token budget (`tokenSteps`) bounds the work already.
-  for (const aligned of alignSequences(a, b, String, unlimited).steps) {
-    if (aligned.op === 'added') step(b[aligned.after] ?? '', 'added')
-    else step(a[aligned.before] ?? '', aligned.op)
-  }
+  for (const {op, item} of alignedItems(a, b, alignSequences(a, b, String, unlimited).steps)) step(item, op)
 }
 
 /** How many items `a` and `b` start with in common, and how many of the rest they end with. */

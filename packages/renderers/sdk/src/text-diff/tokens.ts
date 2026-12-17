@@ -8,13 +8,16 @@ export interface Line {
   eol: '' | '\n' | '\r\n' | '\r'
 }
 
+/** Each line terminator as the `eol` it ends a line with. */
+const terminators: Record<string, Line['eol']> = {'\n': '\n', '\r\n': '\r\n', '\r': '\r'}
+
 /** Splits text into lines, keeping each line's terminator. A trailing terminator ends the last line rather than starting an empty one. */
 export function splitLines(text: string): Line[] {
   const lines: Line[] = []
   const pattern = /\r\n|\n|\r/gu
   let start = 0
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-    lines.push({text: text.slice(start, match.index), eol: match[0] as Line['eol']})
+    lines.push({text: text.slice(start, match.index), eol: terminators[match[0]] ?? ''})
     start = match.index + match[0].length
   }
   if (start < text.length) lines.push({text: text.slice(start), eol: ''})

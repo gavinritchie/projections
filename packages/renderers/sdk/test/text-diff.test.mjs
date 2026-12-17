@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {alignSequences, lineDiff, removalsFirst, splitLines, wordTokens} from '../dist/presentation.js'
+import {alignedItems, alignSequences, lineDiff, removalsFirst, splitLines, wordTokens} from '../dist/presentation.js'
 
 /** Steps as a compact string: `=` kept, `-` removed, `+` added, each with its index or indices. */
 const spelled = steps =>
@@ -18,7 +18,9 @@ function lcsWalk(a, b) {
   const common = new Uint32Array((a.length + 1) * width)
   const at = (i, j) => common[i * width + j] ?? 0
   for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) common[i * width + j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1))
+    for (let j = b.length - 1; j >= 0; j--) {
+      common[i * width + j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1))
+    }
   }
   const steps = []
   let i = 0
@@ -78,7 +80,7 @@ function random(seed) {
   return () => {
     state = (state + 0x6d2b79f5) | 0
     let t = Math.imul(state ^ (state >>> 15), 1 | state)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
     return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
   }
 }
@@ -106,7 +108,11 @@ test('alignSequences in reading order is the longest-common-subsequence walk, st
 
 test("alignSequences in classic order is Myers' backtrack, step for step", () => {
   for (const [a, b] of pairs(20_000)) {
-    assert.equal(spelled(alignSequences(a, b, String, {...unlimited, ties: 'classic'}).steps), spelled(classicMyers(a, b)), `${a.join('')} → ${b.join('')}`)
+    assert.equal(
+      spelled(alignSequences(a, b, String, {...unlimited, ties: 'classic'}).steps),
+      spelled(classicMyers(a, b)),
+      `${a.join('')} → ${b.join('')}`,
+    )
   }
 })
 
@@ -116,6 +122,10 @@ test('alignSequences compares items by key and spells both sequences', () => {
   const {steps, minimal} = alignSequences(before, after, item => item.name)
   assert.equal(minimal, true)
   assert.equal(spelled(steps), '-0 =1.0 =2.1 +2')
+  assert.deepEqual(
+    alignedItems(before, after, steps).map(({op, item}) => `${op}:${item.name}`),
+    ['removed:a', 'same:b', 'same:c', 'added:d'],
+  )
 })
 
 test('alignSequences past its limits keeps the common ends and replaces the middle whole', () => {

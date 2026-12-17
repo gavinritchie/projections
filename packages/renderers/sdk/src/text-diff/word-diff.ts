@@ -2,7 +2,7 @@
 // protocol prose (`proseWordDiff`), such as a renderer's details.
 import {proseSpans} from '@githubnext/projections-schemas'
 import {maxTokens} from '../constants.js'
-import {alignSequences, type AlignLimits} from './align.js'
+import {alignedItems, alignSequences, type AlignLimits} from './align.js'
 import {wordTokens} from './tokens.js'
 
 /** One run of a word diff: text both passages share, or text only one has. */
@@ -21,7 +21,7 @@ const unlimited: AlignLimits = {budget: Infinity, maxDistance: Infinity}
  * removed tokens before the added ones that replace them. Tokens are compared by `key`.
  */
 function alignTokens<T>(a: readonly T[], b: readonly T[], key: (token: T) => string): {token: T; op: WordRun['op']}[] {
-  return alignSequences(a, b, key, unlimited).steps.map(step => ({token: step.op === 'added' ? b[step.after]! : a[step.before]!, op: step.op}))
+  return alignedItems(a, b, alignSequences(a, b, key, unlimited).steps).map(({item, op}) => ({token: item, op}))
 }
 
 /**
