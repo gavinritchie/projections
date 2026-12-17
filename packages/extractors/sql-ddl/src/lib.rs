@@ -56,7 +56,7 @@ pub use apply::{Rules, apply, ignorable, is_data};
 pub use dialect::{Detection, Dialect};
 pub use files::{BOOKKEEPING, Kind, SqlFile, bookkeeping};
 pub use layout::{Layout, Migration, Ordered};
-pub use passes::{PASS_APPLY, PASS_DIALECT, PASS_FILES, PASS_TABLES, Pass, Passes, defaults};
+pub use passes::{Databases, PASS_APPLY, PASS_DIALECT, PASS_FILES, PASS_TABLES, Pass, Passes, defaults};
 pub use schema::{Column, Constraint, Default, ForeignKey, Generated, Identity, Named, Origin, Schema, Skipped, Table};
 pub use script::{Comment, Script, Statement};
 pub use sqlparser;
