@@ -60,6 +60,7 @@ const classicOrder: MoveOrder = ['added', 'removed', 'same']
 interface Frontier {
   /** The first diagonal the round holds; it holds every other one from there. */
   low: number
+  /** For `low` and every other diagonal after it, the least `i`, or -1. */
   least: Int32Array
 }
 
