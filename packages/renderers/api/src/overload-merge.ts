@@ -1,6 +1,7 @@
 // Two lists of a signature's overloads merged overload by overload.
 import type {Overload} from './overloads.js'
-import {cell, commonTable, tokenSimilarity, tokenize} from './tokens.js'
+import {alignSequences} from '@githubnext/projections-renderer-sdk/presentation'
+import {cell, tokenSimilarity, tokenize, unlimited} from './tokens.js'
 import {overloadSimilarity, overloadBudget, similarityBudget} from './constants.js'
 
 /** A step of two overload lists merged: an overload in both (the same or changed), or in only one. */
@@ -54,27 +55,16 @@ function changedOverloads(from: readonly Overload[], to: readonly Overload[]): O
  * changed rather than the whole list rewritten.
  */
 export function mergeOverloads(a: readonly Overload[], b: readonly Overload[]): OverloadStep[] {
-  const width = b.length + 1
-  const same = (x: Overload, y: Overload) => x.text === y.text
-  const table = commonTable(a, b, same)
   const steps: OverloadStep[] = []
   let removed: Overload[] = [],
     added: Overload[] = []
-  let i = 0,
-    j = 0
-  for (let before = a[i], after = b[j]; before || after; before = a[i], after = b[j]) {
-    if (before && after && same(before, after)) {
-      steps.push(...changedOverloads(removed, added), {before, after})
+  for (const step of alignSequences(a, b, overload => overload.text, unlimited).steps) {
+    if (step.op === 'removed') removed.push(a[step.before]!)
+    else if (step.op === 'added') added.push(b[step.after]!)
+    else {
+      steps.push(...changedOverloads(removed, added), {before: a[step.before]!, after: b[step.after]!})
       removed = []
       added = []
-      i++
-      j++
-    } else if (before && (!after || cell(table, (i + 1) * width + j) >= cell(table, i * width + j + 1))) {
-      removed.push(before)
-      i++
-    } else if (after) {
-      added.push(after)
-      j++
     }
   }
   steps.push(...changedOverloads(removed, added))

@@ -66,8 +66,8 @@ more strongly. Runs of unchanged lines longer than six fold into a "N unchanged
 lines" row, keeping three lines of context around each change; activating it
 shows them.
 
-Lines are compared with a Myers line diff (`src/diff.ts`, the algorithm in
-`src/myers.ts`) after trimming the common prefix and suffix in linear time; a
+Lines are compared with a Myers line diff (the renderer SDK's `lineDiff`, which
+`src/diff.ts` reads) after trimming the common prefix and suffix in linear time; a
 line's terminator is part of it, so line-ending and final-newline changes show,
 annotated. Beyond a work budget the changed middle is shown as wholly replaced,
 with a notice. At most 2,000 rows are shown per output.

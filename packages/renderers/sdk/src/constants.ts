@@ -196,7 +196,19 @@ export const READ_RISE = 0.2
 /** Share of a step's motion over which its changes' emphasis rises when travel enters no reading part. */
 export const EMPHASIS_RISE = 0.3
 
-// word-diff.ts
+// text-diff/align.ts
+
+/** Default upper bound on edit distance × items compared, the work aligning two sequences may do (`budget`). */
+export const alignBudget = 40_000_000
+/** Default upper bound on the edit distance aligning two sequences searches (`maxDistance`). */
+export const alignMaxDistance = 2_000
+/**
+ * The most points (items of one sequence × items of the other) whose distances an alignment fills in a table, when
+ * Myers' search would cost more: 2048², a little over the largest a word diff compares (`maxTokens`), 16 MB.
+ */
+export const alignTableCells = 2048 * 2048
+
+// text-diff/word-diff.ts
 
 /** The most tokens a passage may have to be word-diffed. */
 export const maxTokens = 2000
