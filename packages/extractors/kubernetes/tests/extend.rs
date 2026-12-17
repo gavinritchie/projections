@@ -115,4 +115,12 @@ fn a_composition_naming_a_pass_it_lacks_fails() {
         error.contains("a pass before `services`") && error.contains("namespaces, networking, workloads, scaling, access"),
         "{error}"
     );
+
+    // Reading a rendered manifest that isn't YAML fails, but the composition's failure comes first.
+    let unreadable = [Manifest::rendered("rendered.yaml", "kind: [".to_owned())];
+    assert!(extract(&unreadable, None, defaults()).is_err());
+    let error = extract(&unreadable, None, defaults().before("services", [conventions()]))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("a pass before `services`"), "{error}");
 }

@@ -67,11 +67,10 @@ pub const LIMITATIONS: [&str; 4] = [
 /// The `architecture/v0` extraction `passes` make of `manifests`, whose objects that name no namespace are in
 /// `namespace` when it is given, and what was skipped reading them.
 pub fn extract(manifests: &[Manifest], namespace: Option<&str>, passes: Passes) -> Result<(Value, Vec<String>)> {
+    passes.check()?;
     let (objects, skipped) = documents::read(manifests, namespace)?;
     let mut cluster = Cluster::new(objects);
-    for pass in &passes.0 {
-        pass.run(&mut cluster)?;
-    }
+    passes.run(&mut cluster)?;
     Ok((cluster.into_extraction(&skipped), skipped))
 }
 
