@@ -440,9 +440,11 @@ test('across a scope switch, every circle stays inside its folder and moves on s
       assert.ok(out <= 1e-9, `${item.id} is inside its folder at ${step / 20}: ${out} out`)
     }
     // No circle moves more than a twentieth of its way, and a little, from one step to the next.
-    if (last)
-      for (const item of circles)
+    if (last) {
+      for (const item of circles) {
         assert.ok(Math.hypot(item.x - last.get(item.id).x, item.y - last.get(item.id).y) <= 10, `${item.id} jumps at ${step / 20}`)
+      }
+    }
     last = byId
   }
   assert.deepEqual(
