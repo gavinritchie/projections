@@ -2,25 +2,30 @@ import {useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefO
 import {keptViewStyle, useHeldScale, useKeptView, useViewMorph, type RendererProps} from '@githubnext/projections-renderer-kit/react'
 import type {accepts} from './accepts.js'
 import type {DiDiff} from './diff-model.js'
-import {morphPicture, pictureTravel, sampleRoute, type DiPicture} from './scope-morph.js'
+import {morphPicture, pictureTravel, sampleRoute, stageHold, type DiPicture, type HeldScale} from './scope-morph.js'
 
 type Props = RendererProps<typeof accepts>
 
 /** Which scope a diff is drawn in, Changes or All, and whether its cards are moving from the other's layout. */
 export interface ScopeHold {
   scope: string
-  /** The scale the stage holds while the cards move (`StageZoomOptions.hold`), if any. */
-  held: ReturnType<typeof useHeldScale>
+  /** The scale the stage holds (`StageZoomOptions.hold`): while the cards move, else the view's own, if any. */
+  hold: HeldScale | undefined
   morphing: boolean
   setMorphing: (morphing: boolean) => void
 }
 
-/** The scale a switch between Changes and All holds while its cards move (the kit's `useHeldScale`). */
-export function useScopeHold(scope: Props['scope'], drawnScale: number, fit: number): ScopeHold {
+/**
+ * The scale the stage holds: a switch between Changes and All's while its cards move (the kit's `useHeldScale`), else
+ * `earlier`, the view's own (a module opened), unless a switch has held the scale since (`stageHold`).
+ */
+export function useScopeHold(scope: Props['scope'], drawnScale: number, fit: number, earlier?: HeldScale): ScopeHold {
   const key = scope ? 'changes' : 'all'
   const [morphing, setMorphing] = useState(false)
   const held = useHeldScale(key, drawnScale, fit, {switching: false, moving: morphing})
-  return {scope: key, held, morphing, setMorphing}
+  const [superseded, setSuperseded] = useState<unknown>()
+  if (held && earlier && superseded !== earlier.key) setSuperseded(earlier.key)
+  return {scope: key, hold: stageHold(held, earlier, superseded), morphing, setMorphing}
 }
 
 /** What `useScopeMove` needs from the view: its stage, its new layout and how it is drawn. */

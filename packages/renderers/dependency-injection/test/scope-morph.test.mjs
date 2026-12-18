@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {morphPicture, pictureTravel} from '../node_modules/.cache/test/scope-morph.js'
+import {morphPicture, pictureTravel, sampleLengths, stageHold} from '../node_modules/.cache/test/scope-morph.js'
 
 // A scope switch moves the diff from one layout to the other: cards, frames, arrows and bounds on one clock.
 
@@ -76,4 +76,37 @@ test('an arrow whose ends change faces is drawn again with its cards rather than
   assert.ok(half.arriving.get('api>db') < 1)
   // Its source is halfway down, 100 above where it goes: the arrow leaves from its top there, not from inside it.
   assert.deepEqual(half.routes.get('api>db').start, {x: 100, y: 170})
+})
+
+test('a card that grows grows as it moves, and an arrow arriving on it leaves from where its bottom is drawn', async () => {
+  const {diMetrics} = await import('../node_modules/.cache/test/geometry.js')
+  const tall = (id, x, y, height) => ({...unit(id, x, y), height})
+  const top = 100 - diMetrics.height / 2
+  const from = picture([tall('list', 100, 100, 60)])
+  // In All the listing holds more rows: it is twice as tall, and a new arrow leaves its bottom.
+  const to = picture([tall('list', 100, 100, 120), unit('db', 100, 400)], {
+    'list>db': route({x: 100, y: top + 120}, {x: 100, y: 370}),
+  })
+  const half = morphPicture(from, to, 0.5, new Map([['list>db', {from: 'list', to: 'db'}]]), sample)
+  assert.equal(half.units.find(({id}) => id === 'list').height, 90)
+  // Its bottom is drawn 30 above where it goes, and so is where the arrow leaves it.
+  assert.deepEqual(half.routes.get('list>db').start, {x: 100, y: top + 90})
+})
+
+test('a route is sampled just before its head, so its last stretch is its own way in', () => {
+  const lengths = sampleLengths(320)
+  assert.deepEqual(lengths.slice(-3), [310, 319, 320])
+  // A route shorter than a stretch still ends with its way in, never doubling back.
+  assert.ok(sampleLengths(0.5).every((at, index, all) => index === 0 || at >= all[index - 1]))
+})
+
+test("a scope switch's scale is held while it moves, and the view's own scale from before it isn't restored after", () => {
+  const module = {key: 'module', scale: 0.5}
+  const scope = {key: 'scope', scale: 0.8}
+  assert.equal(stageHold(undefined, module, undefined), module)
+  assert.equal(stageHold(scope, module, undefined), scope)
+  // Once the switch has held the scale, the module's hold is a scale the person has left.
+  assert.equal(stageHold(undefined, module, 'module'), undefined)
+  // A module opened after the switch holds again.
+  assert.equal(stageHold(undefined, {key: 'later', scale: 0.6}, 'module')?.key, 'later')
 })

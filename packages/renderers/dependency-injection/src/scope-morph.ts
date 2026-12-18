@@ -5,7 +5,7 @@ import {arrivalPresence, followEndpoints, type Point} from '@githubnext/projecti
 import type {DiDiffUnit} from './diff-model.js'
 import type {LinkRoute} from './card.js'
 import type {ModuleFrame} from './module-frames.js'
-import {routeSampleCache, routeSamples} from './constants.js'
+import {routeEndTangent, routeSampleCache, routeSamples} from './constants.js'
 import {diMetrics} from './geometry.js'
 
 /** A box, layout units. */
@@ -29,7 +29,7 @@ export interface DiPicture {
 /** The cards an arrow joins, by its key. */
 export type ArrowEnds = ReadonlyMap<string, {from: string; to: string}>
 
-/** Points along a route, evenly spaced by length (`routeSamples` of them), from its start to its head's base. */
+/** Points along a route from its start to its head's base: evenly spaced by length, and one just before the head. */
 export type SampleRoute = (route: LinkRoute) => readonly Point[]
 
 const mixed = (a: number, b: number, mix: number) => a + (b - a) * mix
@@ -122,15 +122,27 @@ export function morphPicture(given: DiPicture, to: DiPicture, mix: number, ends:
     const old = was.get(unit.id)
     if (!old) arriving.set(unit.id, comes)
     if (!old) return unit
-    return {...unit, x: mixed(old.x, unit.x, mix), y: mixed(old.y, unit.y, mix), width: mixed(old.width, unit.width, mix)}
+    return {
+      ...unit,
+      x: mixed(old.x, unit.x, mix),
+      y: mixed(old.y, unit.y, mix),
+      width: mixed(old.width, unit.width, mix),
+      // A card that grows (a listing with more rows in All) grows as it moves, so its arrows' ports, which move between
+      // the two, stay on it.
+      height: mixed(old.height, unit.height, mix),
+    }
   })
   const drawn = new Map(units.map(unit => [unit.id, unit]))
   const target = new Map(to.units.map(unit => [unit.id, unit]))
-  // How far a card is drawn from where `to` puts it.
-  const away = (id: string | undefined): Point => {
+  // How far `point`, on the card `to` puts at `id`, is drawn from there: at the same place on the card as drawn, which
+  // may be smaller or larger as well as elsewhere.
+  const away = (id: string | undefined, point: Point): Point => {
     const now = id === undefined ? undefined : drawn.get(id)
     const end = id === undefined ? undefined : target.get(id)
-    return now && end ? {x: now.x - end.x, y: now.y - end.y} : {x: 0, y: 0}
+    if (!now || !end) return {x: 0, y: 0}
+    const [across, down] = [end.width ? now.width / end.width : 1, end.height ? now.height / end.height : 1]
+    const [top, endTop] = [now.y - diMetrics.height / 2, end.y - diMetrics.height / 2]
+    return {x: now.x + (point.x - end.x) * across - point.x, y: top + (point.y - endTop) * down - point.y}
   }
   const routes = new Map(
     [...to.routes].map(([key, route]) => {
@@ -140,7 +152,7 @@ export function morphPicture(given: DiPicture, to: DiPicture, mix: number, ends:
       // one face to the other would draw it through its cards.
       if (old && (!joined || sameFaces(old, route, was, target, joined))) return [key, routeBetween(old, route, mix, sample)]
       arriving.set(key, comes)
-      return [key, routeCarried(route, away(joined?.from), away(joined?.to), sample)]
+      return [key, routeCarried(route, away(joined?.from, route.start), away(joined?.to, route.end), sample)]
     }),
   )
   const oldFrames = new Map(from.frames.map(frame => [frame.module, frame]))
@@ -187,11 +199,20 @@ export function pictureTravel(given: DiPicture, to: DiPicture): number {
   return farthest
 }
 
+/**
+ * Where along a route `length` long it is sampled (`sampleRoute`): `routeSamples` stretches evenly spaced, then just
+ * before its head (`routeEndTangent`), so the last stretch is its own way in however it bends before it, and its head.
+ */
+export function sampleLengths(length: number): number[] {
+  const along = Array.from({length: routeSamples}, (_, index) => (length * index) / routeSamples)
+  return [...along, Math.max(along.at(-1) ?? 0, length - routeEndTangent), length]
+}
+
 const sampled = new Map<string, readonly Point[]>()
 let measuring: SVGPathElement | undefined
 
 /**
- * A route's points as the browser draws its path (`getPointAtLength`), evenly spaced by length: none without a
+ * A route's points as the browser draws its path (`getPointAtLength`), where `sampleLengths` says: none without a
  * document to measure it in, where routes don't move. Kept by path, so a route is sampled once however many frames draw it.
  */
 export function sampleRoute(route: LinkRoute): readonly Point[] {
@@ -202,11 +223,27 @@ export function sampleRoute(route: LinkRoute): readonly Point[] {
   measuring = path
   path.setAttribute('d', route.d)
   const length = path.getTotalLength()
-  const points = Array.from({length: routeSamples + 1}, (_, index) => {
-    const {x, y} = path.getPointAtLength((length * index) / routeSamples)
+  const points = sampleLengths(length).map(at => {
+    const {x, y} = path.getPointAtLength(at)
     return {x, y}
   })
   if (sampled.size >= routeSampleCache) sampled.clear()
   sampled.set(route.d, points)
   return points
+}
+
+/** A scale the stage holds (`StageZoomOptions.hold`), told from another by its key. */
+export interface HeldScale {
+  key: unknown
+  scale: number
+}
+
+/**
+ * The scale the stage holds: a scope switch's (`held`) while it moves, else `earlier` (a module opened or folded again),
+ * unless a scope switch has held the scale since `earlier` was set (`superseded` is its key), as the stage would then go
+ * back to a scale the person had left.
+ */
+export function stageHold(held: HeldScale | undefined, earlier: HeldScale | undefined, superseded: unknown): HeldScale | undefined {
+  if (held) return held
+  return earlier && earlier.key !== superseded ? earlier : undefined
 }

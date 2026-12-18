@@ -446,8 +446,8 @@ export function DiffView(props: RendererProps<typeof accepts>) {
   const start = useMemo(() => contentStart([...boxes.values(), ...frames], bounds, drawnPadding), [boxes, frames, bounds, drawnPadding])
   // A switch between Changes and All moves the cards, frames and arrows from one layout to the other, the stage keeping
   // its scale and the card in view where it was (the kit's `useHeldScale`, `useKeptView`).
-  const scopeHold = useScopeHold(props.scope, drawnScale, fit.scale)
-  const hold = scopeHold.held ?? modules.hold
+  const scopeHold = useScopeHold(props.scope, drawnScale, fit.scale, modules.hold)
+  const hold = scopeHold.hold
   const {zoom, scale, keep} = useStageZoom(scroller, onAction, fit.scale, {floor, start, ...(hold ? {hold} : {})})
   modules.usePlace(scale)
   if (drawnScale !== scale) setDrawnScale(scale)

@@ -208,3 +208,8 @@ export const bundlesPerGap = 3
 export const routeSamples = 32
 /** The most routes' samples kept at once: past it they are measured again, so a long session never hoards them. */
 export const routeSampleCache = 4000
+/**
+ * How far before its head a route is sampled again, layout units: the last stretch moved is then the route's own way in,
+ * so its head, which turns to follow it, points at its card throughout the move.
+ */
+export const routeEndTangent = 1
