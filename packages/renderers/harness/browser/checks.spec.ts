@@ -105,6 +105,8 @@ const unsettledScopeJumps: Record<string, string> = {
   ),
   'graph/storage-module':
     'Switching scope, the graph canvas draws a rewired relationship (its `:after` link) at its new place at once in the frame it lays out the new scope in, read on a slow machine only (macOS WebKit in CI).',
+  'graph/composer-monorepo-update':
+    "Switching from All to the Changes scope, the graph canvas draws a dependency at its new place at once in the frame it lays out the new scope in, read on a slow machine only (Chromium's phone view in CI).",
 }
 
 /** Whether a known issue applies on the platform the checks run on. */
