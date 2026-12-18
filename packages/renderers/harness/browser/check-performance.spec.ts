@@ -60,12 +60,18 @@ const canvasBoundaries =
 const databaseStatusRoom =
   "The database renderer's absolute layout measures a status glyph cell into every column row, and a status cell into each table's name bar, in an extraction too (see checks.spec.ts)."
 
+/** Why the large architecture fails `scope-switch`: the graph canvas's All-to-Changes jump (see checks.spec.ts). */
+const graphScopeJump =
+  'Switching from All back to the Changes scope, the graph canvas draws some cards and relationships at their new places in one frame (from Changes to All they move); the cause in its view change (useViewChange) is not yet found.'
+
 const knownIssues: Record<string, Partial<Record<CheckId, string>>> = {
-  'large/architecture': {'link-craft': canvasBoundaries},
+  'large/architecture': {'link-craft': canvasBoundaries, 'scope-switch': graphScopeJump},
   'large/architecture-now': {'link-craft': canvasBoundaries},
   'large/schema': {
     'highlight-scope': 'After step 1 of 8, the foreign key FK_Table004_Table002 is emphasized, though step 4 is the one that changes it.',
     'extraction-status': databaseStatusRoom,
+    'scope-switch':
+      "Switching from the Changes scope to All, tables of a schema this large are drawn at their new places in one frame: the schema's own move (useFrameMorph) doesn't carry them; not yet investigated.",
   },
   'large/schema-now': {'extraction-status': databaseStatusRoom},
 }

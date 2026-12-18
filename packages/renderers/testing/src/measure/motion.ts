@@ -13,11 +13,11 @@ declare global {
  * (`data-link-key`, `data-edge-key`) or raised over its cards (`data-raised-link`). Their order in the document can
  * change from frame to frame, so they are told apart by name; what isn't named is told apart by its order.
  */
-function drawnAs(element: Element): string {
+function drawnAs(element: Element, id: string): string {
   const raised = element.getAttribute('data-raised-link')
   if (raised !== null) return ` raised ${raised}`
   const link = element.getAttribute('data-link-key') ?? element.getAttribute('data-edge-key')
-  return link === null ? '' : ` ${link}`
+  return link === null || link === id ? '' : ` ${link}`
 }
 
 /**
@@ -30,7 +30,8 @@ function drawnItems(): Record<string, [number, number, number, number]> {
   const seen = new Map<string, number>()
   const [top, bottom] = [-innerHeight * motionBand, innerHeight * (1 + motionBand)]
   for (const element of document.querySelectorAll('[data-entity-id]')) {
-    const id = `${element.getAttribute('data-entity-id') ?? ''}${drawnAs(element)}`
+    const entity = element.getAttribute('data-entity-id') ?? ''
+    const id = `${entity}${drawnAs(element, entity)}`
     const repeat = seen.get(id) ?? 0
     seen.set(id, repeat + 1)
     const {x, y, width, height} = element.getBoundingClientRect()
