@@ -16,6 +16,11 @@ language-neutral post-processing alternative is described and deferred.
 
 ## Decision summary
 
+**What it optimizes for** ([principles](#what-it-optimizes-for)). Correctness
+first, then ergonomic customization: a team extends an integration in a language
+it already uses. Working with no setup ranks far below both and isn't a goal of
+its own.
+
 **Integrations are extensions**
 ([integrations as extensions](#integrations-as-extensions)). Core, the Rust CLI,
 has one seam: a versioned extension protocol, in which an extension takes the
@@ -26,8 +31,9 @@ major version. An extension for a code ecosystem is written in that ecosystem's
 language and installed and pinned by its package manager, as a development
 dependency. Extensions for language-neutral formats (Kubernetes, OpenAPI, GitHub
 Actions and the like) are written in Rust and bundled with the CLI, each with
-its own version, so they work with no setup. Comparisons extract each side with
-the extension version pinned at that commit.
+its own version, since those formats have no ecosystem language to write them
+in. Comparisons extract each side with the extension version pinned at that
+commit.
 
 **An extension is a library of steps**
 ([decomposition](#an-extension-is-a-library-of-steps)). It's small, typed,
@@ -110,9 +116,10 @@ is **held**, to avoid too many ways to do the same thing. It is revisited only
 on a demonstrated gap ([option B](#option-b-post-processing-in-any-language)).
 
 **Decided**: the model, recorded in [decided](#decided). Its details are
-[open questions](#open-questions): references across extensions, renderers, the
-bundled set, the protocol's transport, trust, local comparisons across installs,
-and expressions inside an extension's options.
+[open questions](#open-questions), ordered by the principles: local comparisons
+across installs, trust, registry publishing (each with a proposed answer),
+references across extensions, expressions inside an extension's options, the
+bundled set, the protocol's transport and renderers.
 
 ## Integrations as extensions
 
@@ -122,6 +129,24 @@ library in another language. That made facts a second contract core had to
 version for every ecosystem, split one integration across two languages, and
 gave a team one place to add its own facts, after the reader, rather than
 anywhere it needed them.
+
+### What it optimizes for
+
+In order:
+
+1. **Correctness.** A projection says what the code means, the way its ecosystem
+   means it, and each side of a comparison is extracted the way that commit
+   would be.
+2. **Ergonomic customization**: a team extends an integration in a language it
+   already uses, with its own types and tools, rather than learning ours.
+3. **Working with no setup** ranks far below both, and isn't a goal on its own.
+   Teams are expected to write their own renderers to be really happy, and a web
+   UI is much harder to write than a step of processing logic, so Projections
+   isn't a low-setup product. And with coding agents, people mostly aren't the
+   ones doing the setup.
+
+A decision that trades setup for correctness or ergonomics takes correctness or
+ergonomics.
 
 ### One seam: the extension protocol
 
@@ -299,9 +324,11 @@ its timeout and determinism. This works because:
 - **A team's code is in its own language**, and composes the steps of the
   extension it already depends on.
 
-The cost: such an extension needs its runtime on every run, even for a team that
-never writes a step of its own, such as Node for Prisma and .NET 10 for
-`dotnet-di`. Running last in CI makes that acceptable.
+Such an extension needs its runtime on every run, even for a team that never
+writes a step of its own, such as Node for Prisma and .NET 10 for `dotnet-di`.
+That's an accepted, minor cost: the project already uses that runtime, CI
+installs it before Projections runs, and the extension is one more development
+dependency for whoever, or whichever agent, sets the repository up.
 
 The prototype ([#1312](https://github.com/githubnext/projections/pull/1312))
 found three more requirements:
@@ -323,9 +350,11 @@ Formats that belong to no programming language (Kubernetes manifests, OpenAPI
 documents, GitHub Actions workflows, Terraform and the other
 [configuration formats](#built-ins-that-read-configuration)) get extensions
 written in Rust and bundled with the CLI. Each still has its own version, speaks
-the same protocol and is a library of steps, and it ships with the CLI, so a
-repository with no setup still gets it. How the bundled set and its versions are
-chosen is an [open question](#open-questions).
+the same protocol and is a library of steps. They're written in Rust because
+their formats belong to no ecosystem whose language a team would extend them in,
+and Rust is Projections' own; they ship with the CLI because there's no
+ecosystem package manager to install them with. How the bundled set and its
+versions are chosen is an [open question](#open-questions).
 
 ### Comparisons pin each side
 
@@ -783,11 +812,13 @@ still read (see [lenient decoding](#the-rule)).
 ### Per ecosystem
 
 Registry ownership and approval are deferred: the owner is settling them, and
-not this week. Until then every SDK ships through release assets and Git tags,
-npm included, and each `publish-<registry>.yml` stays inert. NuGet and Maven
-have no workable dependency-by-URL path, so their interim channel is a release
-asset that a team adds as a local source: clumsier for CI caches and teams, and
-the reason they move to their registries first once approval comes.
+not this week. For extensions this decides whether they can be installed at all,
+so it's also an [open question](#open-questions), with a proposed answer. Until
+then every SDK ships through release assets and Git tags, npm included, and each
+`publish-<registry>.yml` stays inert. NuGet and Maven have no workable
+dependency-by-URL path, so their interim channel is a release asset that a team
+adds as a local source: clumsier for CI caches and teams, and the reason they
+move to their registries first once approval comes.
 
 | Ecosystem | Package                                                                                                            | First channel                                                                                                                                                     | Registry                                                                                                                                                                 |
 | --------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1112,11 +1143,11 @@ library in the Rust crate `projections-extractor-kubernetes`),
 `aspire-app-model`. Under
 [integrations as extensions](#integrations-as-extensions) they are bundled
 extensions in Rust: their formats belong to no programming language, so there's
-no ecosystem language to write them in, and bundling keeps them working with no
-setup. Their conventions are tiers 1 and 2, so a team's rare tier 3 is a local
-Rust extension that composes the bundled extension's steps. `aspire-app-model`
-is the exception: AppHosts are C#, so it moves out to a C# extension, by demand,
-and stays bundled until then.
+no ecosystem language to write them in, and no ecosystem package manager to
+install them with. Their conventions are tiers 1 and 2, so a team's rare tier 3
+is a local Rust extension that composes the bundled extension's steps.
+`aspire-app-model` is the exception: AppHosts are C#, so it moves out to a C#
+extension, by demand, and stays bundled until then.
 
 ### What their conventions look like
 
@@ -1670,9 +1701,10 @@ to where tier 3 is needed (see
 
 ## Alternatives considered
 
-- **Stay Rust-only, every integration bundled.** It's the status quo. It keeps
-  one binary, but an all-C# repository needs a Rust toolchain to add a step, and
-  a change to one ecosystem's integration is a release of all of Projections.
+- **Stay Rust-only, every integration bundled.** It's the status quo. Its gain
+  is one binary with nothing else to install, which isn't a goal. Its costs are
+  in what is: an all-C# repository needs a Rust toolchain to add a step, and a
+  change to one ecosystem's integration is a release of all of Projections.
 - **A facts seam** (the previous revision): every built-in's reader writes a
   facts document, and core carries it, applies conventions to it and passes it
   to a library in the ecosystem's language. Facts became a second public
@@ -1777,32 +1809,68 @@ The owner's decisions:
 
 ## Open questions
 
-The model is decided; these details aren't:
+The model is decided; these details aren't. They're ordered by
+[the principles](#what-it-optimizes-for): correctness first, then ergonomics,
+then the rest. The first three come with proposed answers, marked as proposals
+for the owner to accept or change.
 
-- **References across extensions.** An item one extension returns may refer to
-  another's: a Deployment running an image a Dockerfile builds, a route calling
-  a service. That needs stable, namespaced item IDs that one extension can name
-  without depending on the other.
-- **Renderers.** Probably not the same treatment: renderers are generic over the
-  extraction formats core versions, so they don't need a package per ecosystem.
-  To be confirmed.
+- **Local comparisons across installs** (correctness and ergonomics). In CI each
+  side comes from its own commit's artifact. A local comparison of two revisions
+  needs each revision's own installed extension, which a checkout of one
+  revision doesn't have; extracting the other side with this side's extension
+  would be wrong.
+
+  _Proposed:_ a local comparison reads each side the way CI would. A side with a
+  published artifact for its commit is read from it. Otherwise core extracts
+  that side in a temporary worktree of its revision, after running the
+  repository's own declared prepare steps there (the environment file's, which
+  install that revision's dependencies with its lockfile), under `--trust`,
+  since they run the repository's commands. Prepared worktrees are cached by
+  their lockfiles' digests, so a second comparison reuses them. If a side can't
+  be prepared, the comparison fails, naming that side and what failed; it never
+  falls back to the other side's extension. This is local only: in CI, the
+  invariant still holds.
+
+- **Trust** (safety, not setup). Running an extension is running code from the
+  repository's dependencies, and today every custom command needs `--trust`.
+
+  _Proposed:_ trust by declared access. An extension's manifest declares what it
+  does. One that declares it only reads the repository's files, and whose
+  runtime can enforce that (Node's permission model, with reads limited to the
+  checkout and no child processes, network or workers), runs without `--trust`,
+  confined to that. Everything else needs `--trust`, as a custom extractor does
+  today: an extension that runs the project's code or tools (the .NET helper,
+  the Prisma prototype's `emit` option, which declares it), one whose runtime
+  can't enforce a declaration, and every local extension in the repository.
+  Bundled extensions keep today's rules. An extension that breaks its
+  declaration fails its extraction, never quietly succeeds.
+
+- **Registry publishing** (whether extensions can be installed at all). Registry
+  ownership and approval are [deferred](#per-ecosystem). npm can install an
+  extension from a release asset by URL, but NuGet and Maven have no workable
+  path, so a .NET or Java extension can't be a normal dependency until its
+  registry is approved.
+
+  _Proposed:_ a built-in moves out only once its ecosystem's registry is
+  approved and the extension is published there. Until then it stays bundled,
+  running through the protocol in process with its own version, so no team loses
+  an integration it can't install. npm goes first, since it has the fewest steps
+  to approval and Prisma is the prototype; NuGet next, for phase 1.
+
+- **References across extensions** (correctness). An item one extension returns
+  may refer to another's: a Deployment running an image a Dockerfile builds, a
+  route calling a service. That needs stable, namespaced item IDs that one
+  extension can name without depending on the other.
+- **Expressions inside an extension** (ergonomics). Whether an extension may
+  declare an option that holds a CEL expression, evaluated with core's
+  interpreter while it reads (a naming strategy, a macro whose routes depend on
+  its arguments), or must leave those to tier 3.
 - **The bundled set and its versions.** Which extensions ship with the CLI
   (language-neutral formats, surely; the dependency and lockfile readers,
   perhaps), how a bundled extension's version moves, and whether a team can pin
   another version of one.
 - **The protocol's transport.** A process with JSON on stdin and stdout, as
   custom extractors use today, in process for bundled extensions, or both.
-- **Trust.** Running an extension is running code from the repository's
-  dependencies, and today every custom command needs `--trust`. One direction
-  the prototype suggests is trust by declared access. An extension that declares
-  it only reads files runs under its runtime's permission model (Node's, for
-  example) without `--trust`, and an option that runs the project's own code,
-  such as the Prisma prototype's `emit`, declares that it needs trust.
-- **Local comparisons across installs.** In CI each side comes from its own
-  commit's artifact. A local comparison of two revisions needs each revision's
-  own installed extension, so each side needs an install of its own
-  dependencies, which a checkout of one revision doesn't have.
-- **Expressions inside an extension.** Whether an extension may declare an
-  option that holds a CEL expression, evaluated with core's interpreter while it
-  reads (a naming strategy, a macro whose routes depend on its arguments), or
-  must leave those to tier 3.
+- **Renderers.** Probably not the same treatment: renderers are generic over the
+  extraction formats core versions, so they don't need a package per ecosystem.
+  To be confirmed.
