@@ -6,6 +6,7 @@ import type {DiDiffUnit} from './diff-model.js'
 import type {LinkRoute} from './card.js'
 import type {ModuleFrame} from './module-frames.js'
 import {routeSampleCache, routeSamples} from './constants.js'
+import {diMetrics} from './geometry.js'
 
 /** A box, layout units. */
 interface Box {
@@ -73,12 +74,6 @@ function routeCarried(route: LinkRoute, source: Point, target: Point, sample: Sa
 }
 
 /**
- * The picture `mix` (0 to 1) of the way from `from` to `to`: a card or module frame both draw moves and resizes between
- * them, an arrow both draw moves through its points from one route to the other, and a card, frame or arrow only `to`
- * draws stands where it goes, fading in (`arrivalPresence`), an arrow carried with the cards it joins (`ends`) while they
- * move, so it never hangs off one on its way. It is drawn in `to`'s bounds, `from` moved into them (`rebased`).
- */
-/**
  * `picture` as drawn in `bounds`: each card, frame and route moved by how far `bounds`' origin is from its own, so it
  * sits where it did in its own drawing.
  */
@@ -109,6 +104,13 @@ export function rebased(picture: DiPicture, bounds: Box, sample: SampleRoute): D
   }
 }
 
+/**
+ * The picture `mix` (0 to 1) of the way from `from` to `to`: a card or module frame both draw moves and resizes between
+ * them, an arrow both draw moves through its points from one route to the other
+ * if it leaves and reaches its cards by the same faces in both (`sameFaces`), and a card, frame or arrow only
+ * `to` draws, or an arrow whose faces change, stands where it goes, fading in (`arrivalPresence`), an arrow carried with the cards it joins (`ends`) while they
+ * move, so it never hangs off one on its way. It is drawn in `to`'s bounds, `from` moved into them (`rebased`).
+ */
 export function morphPicture(given: DiPicture, to: DiPicture, mix: number, ends: ArrowEnds, sample: SampleRoute): DiPicture {
   // Drawn in the new layout's bounds, so the drawing is the size and place the stage lays out, the old picture moved to
   // sit in them where it sat in its own.
@@ -133,9 +135,11 @@ export function morphPicture(given: DiPicture, to: DiPicture, mix: number, ends:
   const routes = new Map(
     [...to.routes].map(([key, route]) => {
       const old = from.routes.get(key)
-      if (old) return [key, routeBetween(old, route, mix, sample)]
-      arriving.set(key, comes)
       const joined = ends.get(key)
+      // One whose faces change (a cycle broken turns an arrow from up to down) is drawn again, as moving its ends from
+      // one face to the other would draw it through its cards.
+      if (old && (!joined || sameFaces(old, route, was, target, joined))) return [key, routeBetween(old, route, mix, sample)]
+      arriving.set(key, comes)
       return [key, routeCarried(route, away(joined?.from), away(joined?.to), sample)]
     }),
   )
@@ -147,6 +151,28 @@ export function morphPicture(given: DiPicture, to: DiPicture, mix: number, ends:
     return frame
   })
   return {units, routes, frames, bounds: to.bounds, arriving}
+}
+
+/** The face of `unit`'s card `point` is on, or nearest: across (left or right) or along (top or bottom), and which side. */
+function faceOf(point: Point, unit: DiDiffUnit | undefined): string {
+  if (!unit || unit.width === 0 || unit.height === 0) return ''
+  const top = unit.y - diMetrics.height / 2
+  const [dx, dy] = [(point.x - unit.x) / unit.width, (point.y - (top + unit.height / 2)) / unit.height]
+  if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'left' : 'right'
+  return dy < 0 ? 'top' : 'bottom'
+}
+
+/** Whether a route leaves its source card and reaches its target card by the same faces in both pictures. */
+function sameFaces(
+  old: LinkRoute,
+  route: LinkRoute,
+  was: ReadonlyMap<string, DiDiffUnit>,
+  now: ReadonlyMap<string, DiDiffUnit>,
+  {from, to}: {from: string; to: string},
+): boolean {
+  const faces = (at: LinkRoute, cards: ReadonlyMap<string, DiDiffUnit>) =>
+    `${faceOf(at.start, cards.get(from))} ${faceOf(at.end, cards.get(to))}`
+  return faces(old, was) === faces(route, now)
 }
 
 /** How far the farthest card both pictures draw moves from one to the other within the drawing, layout units. */

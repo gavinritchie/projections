@@ -60,7 +60,7 @@ import {ListingDiffCard} from './listing-card.js'
 import {dependencySpeech, facetSpeech, unitStatusParts} from './diff-words.js'
 import {compositionMargin, emptyComposition} from './constants.js'
 import type {DiPicture} from './scope-morph.js'
-import {Arriving, useScopeHold, useScopeMove} from './scope-move.js'
+import {Arriving, ArrivingLinks, useScopeHold, useScopeMove} from './scope-move.js'
 
 export {dependencyWords, facetWords, unitStatusParts} from './diff-words.js'
 
@@ -496,8 +496,15 @@ export function DiffView(props: RendererProps<typeof accepts>) {
             ...kept,
           }}
         >
-          <ModuleFrames frames={picture.frames} onFold={foldAgain} />
-          <FoldCards units={picture.units} folds={diff.folds} open={open} top={unit => unit.y - halfHeight} onOpen={openFold} />
+          <ModuleFrames frames={picture.frames} onFold={foldAgain} arriving={picture.arriving} />
+          <FoldCards
+            units={picture.units}
+            folds={diff.folds}
+            open={open}
+            top={unit => unit.y - halfHeight}
+            onOpen={openFold}
+            arriving={picture.arriving}
+          />
           {picture.units
             .filter(unit => !diff.folds.has(unit.id))
             .map((unit, index) => (
@@ -529,15 +536,23 @@ export function DiffView(props: RendererProps<typeof accepts>) {
               />
             </Arriving>
           ))}
-          <RaisedLinks
+          <ArrivingLinks
             links={links}
-            routes={picture.routes}
-            markerId={markerId}
-            ringed={ringed}
-            emphasisOf={link => emphasis(link, link.id)}
-            diff
+            arriving={picture.arriving}
+            draw={drawn => (
+              <>
+                <RaisedLinks
+                  links={drawn}
+                  routes={picture.routes}
+                  markerId={markerId}
+                  ringed={ringed}
+                  emphasisOf={link => emphasis(link, link.id)}
+                  diff
+                />
+                <EdgeOrigins edges={linkOrigins(drawn, picture.routes, link => emphasis(link, link.id))} />
+              </>
+            )}
           />
-          <EdgeOrigins edges={linkOrigins(links, picture.routes, link => emphasis(link, link.id))} />
         </svg>
       </div>
     </div>

@@ -67,3 +67,13 @@ test("the old picture is drawn in the new one's bounds, where it sat in its own"
   assert.deepEqual(moved.routes.get('api>db').start, {x: 0, y: 80})
   assert.equal(moved.bounds.x, -60)
 })
+
+test('an arrow whose ends change faces is drawn again with its cards rather than moved through them', () => {
+  // The cycle that put db below api is broken: db moves above it, so the arrow leaves api's top for db's bottom.
+  const from = picture([unit('api', 100, 100), unit('db', 100, 300)], {'api>db': route({x: 100, y: 130}, {x: 100, y: 270})})
+  const to = picture([unit('api', 100, 300), unit('db', 100, 100)], {'api>db': route({x: 100, y: 270}, {x: 100, y: 130})})
+  const half = morphPicture(from, to, 0.5, new Map([['api>db', {from: 'api', to: 'db'}]]), sample)
+  assert.ok(half.arriving.get('api>db') < 1)
+  // Its source is halfway down, 100 above where it goes: the arrow leaves from its top there, not from inside it.
+  assert.deepEqual(half.routes.get('api>db').start, {x: 100, y: 170})
+})

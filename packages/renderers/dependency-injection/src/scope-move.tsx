@@ -38,7 +38,8 @@ export interface ScopeMoveView {
 
 /**
  * The picture to draw as a switch between Changes and All moves the cards, frames and arrows from one layout to the
- * other (`morphPicture`), the card in view kept where it was (the kit's `useKeptView`), with the canvas's ref and style.
+ * other (`morphPicture`), the card in view kept where it was (the kit's `useKeptView`), with the canvas's ref and style:
+ * while it moves, the canvas draws past its bounds.
  */
 export function useScopeMove(
   hold: ScopeHold,
@@ -60,11 +61,38 @@ export function useScopeMove(
     document,
   })
   if (hold.morphing !== morph.moving) hold.setMorphing(morph.moving)
-  return {picture: morph.frame, canvas, style: keptViewStyle(camera.offset, morph)}
+  const style = keptViewStyle(camera.offset, morph)
+  // The picture is drawn in the new layout's bounds, so while it moves a card on its way from a wider or taller layout
+  // is drawn past them: shown there rather than clipped, until it arrives.
+  return {picture: morph.frame, canvas, style: morph.moving ? {...style, overflow: 'visible'} : style}
 }
 
 /** What only the new layout draws, faded in as a scope switch moves to it (`DiPicture.arriving`); the rest as it is. */
 export function Arriving({presence, children}: {presence: number | undefined; children: ReactNode}) {
   if (presence === undefined) return children
   return <g opacity={presence}>{children}</g>
+}
+
+/**
+ * `links` drawn by `draw`, those a scope switch brings in (`arriving`, by key) drawn again by it in a layer of their own,
+ * as present as they are, so an arriving arrow's raised shaft and origin fade in with it.
+ */
+export function ArrivingLinks<Link extends {key: string}>({
+  links,
+  arriving,
+  draw,
+}: {
+  links: readonly Link[]
+  arriving: ReadonlyMap<string, number>
+  draw: (links: readonly Link[]) => ReactNode
+}) {
+  const coming = links.filter(link => arriving.has(link.key))
+  if (!coming.length) return draw(links)
+  const presence = Math.min(...coming.map(link => arriving.get(link.key) ?? 1))
+  return (
+    <>
+      {draw(links.filter(link => !arriving.has(link.key)))}
+      <g opacity={presence}>{draw(coming)}</g>
+    </>
+  )
 }
