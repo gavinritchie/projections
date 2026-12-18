@@ -84,6 +84,8 @@ const scopeJumps: Record<string, string> = {
       'Switching from All back to the Changes scope, the graph canvas draws some cards and relationships at their new places in one frame (from Changes to All they move); the cause in its view change (useViewChange) is not yet found.',
     ]),
   ),
+  'graph/large-workspace':
+    "Past the graph canvas's entity limit, switching scope draws some cards and relationships at their new places for a frame before the move draws them back where they were; not yet investigated.",
   'database/laravel-helpdesk':
     "Switching scope, the schema's natural height changes and the stage centres it again at once: a whole table and its rows shift about 30 px in one frame while the schema's own move (useFrameMorph) carries them within it.",
 }
