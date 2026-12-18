@@ -108,8 +108,8 @@ on a demonstrated gap ([option B](#option-b-post-processing-in-any-language)).
 
 **Decided**: the model, recorded in [decided](#decided). Its details are
 [open questions](#open-questions): references across extensions, renderers, the
-bundled set, the protocol's transport, trust, and expressions inside an
-extension's options.
+bundled set, the protocol's transport, trust, local comparisons across installs,
+and expressions inside an extension's options.
 
 ## Integrations as extensions
 
@@ -133,6 +133,12 @@ custom extractors already use. Core versions the two:
 - **Each extension has its own semantic version.** When an ecosystem breaks (a
   framework's new major version, a new schema language), its extension takes a
   major version, and core doesn't.
+
+Much of the protocol already works for an extension. A Prisma 8 prototype
+([#1312](https://github.com/githubnext/projections/pull/1312), a draft) runs
+today as a custom extractor, with no change to core: its failure reports and its
+absent extraction, for a revision without a contract, go through the protocol as
+a built-in's do.
 
 Precedents:
 
@@ -223,10 +229,14 @@ An extension for a code ecosystem is written in that ecosystem's language, on
 its SDK, and the ecosystem's package manager installs and pins it: for example
 `@githubnext/projections-prisma` as an npm development dependency, or
 `GitHubNext.Projections.Extractors.DotnetServices` as a NuGet package reference.
-A definition names the extension, and core starts it with the ecosystem's
-runtime from the dependencies the repository installed. Core never installs one:
-if it's missing, the extraction fails, naming the package and how to add it.
-This works because:
+A definition names the extension's package, not a script, and core resolves it
+from the dependencies the repository installed and starts it with the
+ecosystem's runtime. Core never installs one: if it's missing, the extraction
+fails, naming the package and how to add it. The package declares, in a
+`projections` field of its manifest, what a built-in's descriptor declares
+today: its entry and runtime, the protocol version it speaks, its output schema,
+its default renderer, its options schema, the paths that suggest it applies, and
+its timeout and determinism. This works because:
 
 - **Projections runs last in CI**, after the project's toolchain is installed,
   so the runtime is already there.
@@ -242,6 +252,20 @@ The cost: such an extension needs its runtime on every run, even for a team that
 never writes a step of its own, such as Node for Prisma and .NET 10 for
 `dotnet-di`. Running last in CI makes that acceptable.
 
+The prototype ([#1312](https://github.com/githubnext/projections/pull/1312))
+found three more requirements:
+
+- **The SDK is the runtime contract.** An extension declares the SDK range it
+  needs, and core checks it, or provides that SDK. Today the runner preloads the
+  TypeScript SDK's `/extractor` entry for Node extractors but not
+  `/decomposition`, so an extension can't count on the SDK it was built against.
+- **Extensions version on their own.** The versions gate holds every workspace
+  in this repository at the CLI's version; an extension published from it needs
+  its own version, and the gate has to exempt it.
+- **Trust doesn't tell a published extension from a team's script.** Every
+  custom command needs `--trust` today, even a published extension that only
+  reads files. See the [open question](#open-questions) about trust.
+
 ### Bundled extensions for language-neutral formats
 
 Formats that belong to no programming language (Kubernetes manifests, OpenAPI
@@ -255,11 +279,14 @@ chosen is an [open question](#open-questions).
 ### Comparisons pin each side
 
 Each side of a comparison is extracted with the extension version pinned at that
-commit. A pull request that upgrades an extension shows that upgrade's effect as
-its own diff, beside the code it changes, which is what a reviewer should see.
-That follows from [the invariant](../../../CONTRIBUTING.md#invariants): the CI
-job that installed a commit's dependencies projects that commit, and the base
-side comes from the base commit's own artifact.
+commit. The extension's resolved version is part of the extraction cache's key
+and of the extraction's provenance, so an upgrade never reuses an extraction the
+old version made, and a reader can see which version made each side. A pull
+request that upgrades an extension shows that upgrade's effect as its own diff,
+beside the code it changes, which is what a reviewer should see. That follows
+from [the invariant](../../../CONTRIBUTING.md#invariants): the CI job that
+installed a commit's dependencies projects that commit, and the base side comes
+from the base commit's own artifact.
 
 ### Helpers stay inside the extension
 
@@ -268,8 +295,9 @@ still build the project and run a prebuilt helper that loads the application in
 its own process and passes JSON to their C# code, so neither the extension nor a
 team's code compiles against the application's EF Core or Roslyn. That JSON is
 the extension's own, not a core concept: the [facts](../../contracts/facts.md)
-document {PR1289} specified becomes the .NET extensions' internal format, and
-core neither reads nor versions it.
+document [#1289](https://github.com/githubnext/projections/pull/1289) specified
+becomes the .NET extensions' internal format, and core neither reads nor
+versions it.
 
 ### Migration, with no big bang
 
@@ -281,8 +309,9 @@ core neither reads nor versions it.
    to an extension in its ecosystem's language, in a release whose changelog
    says so, with a migration note. We're before 1.0, so a move may break an
    extension's API.
-3. **New built-ins may start bundled.** Drizzle ({PR1280}) can land as a bundled
-   built-in now and move out to TypeScript later.
+3. **New built-ins may start bundled.** Drizzle
+   ([#1280](https://github.com/githubnext/projections/pull/1280)) can land as a
+   bundled built-in now and move out to TypeScript later.
 
 [The problem](#the-problem)'s table lists where each built-in is today and where
 it goes.
@@ -290,11 +319,20 @@ it goes.
 ### Worked examples
 
 - **Prisma** becomes `@githubnext/projections-prisma`, in TypeScript, pinned in
-  the team's `package.json`. How `readSchema` reads the schema (a port of
-  today's Rust parser, a parser compiled into the package, or Prisma 8's
-  documented, versioned `contract.json`) is the extension's choice, and changing
-  it is a release of the extension, not of core.
-- **Drizzle** lands bundled ({PR1280}) and later moves out to TypeScript.
+  the team's `package.json`. The prototype
+  ([#1312](https://github.com/githubnext/projections/pull/1312)) reads Prisma
+  8's `contract.json`, builds a `database/v0` extraction with exported steps,
+  keeps `prisma-schema`'s item IDs so a project moving from Prisma 7 keeps them,
+  and has a team example that adds one step. How `readSchema` reads the schema
+  (a port of today's Rust parser, a parser compiled into the package, or Prisma
+  8's documented, versioned `contract.json`) is the extension's choice, and
+  changing it is a release of the extension, not of core.
+- **Drizzle** lands bundled
+  ([#1280](https://github.com/githubnext/projections/pull/1280)) and later moves
+  out to TypeScript. It reads drizzle-kit's migration snapshots, which are
+  versioned but undocumented, and whose format changed three times in
+  drizzle-kit's 1.0 pre-releases. That's the churn an extension's own version
+  absorbs: each change is a release of the Drizzle extension, never of core.
 - **.NET**: `dotnet-di`, `efcore-schema` and `dotnet-public-api` become C#
   extensions on the .NET SDK, running their helper privately
   ([phase 1](#phase-1-the-net-sdk-and-its-libraries)).
@@ -1683,8 +1721,15 @@ The model is decided; these details aren't:
 - **The protocol's transport.** A process with JSON on stdin and stdout, as
   custom extractors use today, in process for bundled extensions, or both.
 - **Trust.** Running an extension is running code from the repository's
-  dependencies. Today `--trust` covers custom extractors; whether an extension
-  the lockfile pins needs the same grant, or a narrower one, is open.
+  dependencies, and today every custom command needs `--trust`. One direction
+  the prototype suggests is trust by declared access. An extension that declares
+  it only reads files runs under its runtime's permission model (Node's, for
+  example) without `--trust`, and an option that runs the project's own code,
+  such as the Prisma prototype's `emit`, declares that it needs trust.
+- **Local comparisons across installs.** In CI each side comes from its own
+  commit's artifact. A local comparison of two revisions needs each revision's
+  own installed extension, so each side needs an install of its own
+  dependencies, which a checkout of one revision doesn't have.
 - **Expressions inside an extension.** Whether an extension may declare an
   option that holds a CEL expression, evaluated with core's interpreter while it
   reads (a naming strategy, a macro whose routes depend on its arguments), or
