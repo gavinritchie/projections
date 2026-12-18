@@ -322,8 +322,8 @@ Companion pages cover the rest of the kit:
   `GraphCanvas`, ELK layout, edge routing, splines, and arrowheads.
 - [Renderer kit components](renderer-kit-components.md) covers presentation
   helpers, item rings, layout primitives, and data tables.
-- [Renderer kit: scope switches](renderer-kit-scope-switches.md) covers how a
-  switch between Changes and All glides by default, and `useScopeMorph`.
+- [Renderer kit: scope switches](renderer-kit-scope-switches.md) covers
+  `useScopeMorph`.
 
 ## Diff mode
 
