@@ -117,16 +117,29 @@ export function playGlide(root: Element, captured: GlideCapture): void {
     if (step.offset.x || step.offset.y) {
       // The offset is on screen; a translate is drawn at the scale of what the block sits in (a zoomed stage, say).
       const {x: sx, y: sy} = drawnScale(step.key.parentElement)
-      step.key.animate(
-        frames.map(({offset, x, y}) => ({offset, transform: `translate(${x / sx}px, ${y / sy}px)`})),
-        {...timing, composite: 'add'},
+      startNow(
+        step.key.animate(
+          frames.map(({offset, x, y}) => ({offset, transform: `translate(${x / sx}px, ${y / sy}px)`})),
+          {...timing, composite: 'add'},
+        ),
       )
     }
     if (step.arrives) {
-      step.key.animate(
-        frames.map(({offset, opacity}) => ({offset, opacity})),
-        timing,
+      startNow(
+        step.key.animate(
+          frames.map(({offset, opacity}) => ({offset, opacity})),
+          timing,
+        ),
       )
     }
   }
+}
+
+/**
+ * Draws a just-made animation at its start in this frame: an engine may otherwise wait for its next rendering update to
+ * resolve its time, and paint the page at rest, where the glide is going, for a frame before drawing it back where it was.
+ */
+export function startNow(animation: Animation): Animation {
+  animation.currentTime = 0
+  return animation
 }

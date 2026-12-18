@@ -8257,6 +8257,15 @@ Stack({ children, gap, align, as: As }: { align?: "baseline" | "center" | "end" 
 
 Children in a column, `gap` steps of the space scale apart.
 
+### `startNow`
+
+```ts
+startNow(animation: Animation): Animation
+```
+
+Draws a just-made animation at its start in this frame: an engine may otherwise wait for its next rendering update to
+resolve its time, and paint the page at rest, where the glide is going, for a frame before drawing it back where it was.
+
 ### `StatusNotice`
 
 ```ts
