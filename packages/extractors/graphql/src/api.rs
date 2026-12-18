@@ -4,7 +4,6 @@
 use crate::declarations;
 use crate::schema::Schema;
 use crate::syntax::Directive;
-use anyhow::Result;
 use projections_extractor_sdk::passes;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
