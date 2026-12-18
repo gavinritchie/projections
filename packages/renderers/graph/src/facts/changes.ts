@@ -98,7 +98,10 @@ export function cardChanges(
 ): FieldLine[] {
   const all = fieldLines(row, {exclude: shown})
   const lines = [...all.filter(line => leading.includes(line.key)), ...all.filter(line => !leading.includes(line.key))]
-  const bulky = (line: FieldLine) => [row.before, row.after].some(side => isRecord(side?.data?.[line.key]))
+  // A field that is or holds a basis is only named when its places are too many to show, as an object is, never drawn
+  // whole with its hashes.
+  const bulky = (line: FieldLine) =>
+    bases.includes(line.key) || holdsBasis(line.key, bases) || [row.before, row.after].some(side => isRecord(side?.data?.[line.key]))
   // A number of a thousand or more reads compactly, as precisely as it takes to tell its two values apart.
   const large = (text: string | undefined): text is string =>
     text !== undefined && /^-?\d+(?:\.\d+)?$/u.test(text) && Math.abs(Number(text)) >= compactFrom

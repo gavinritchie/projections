@@ -377,6 +377,17 @@ test("a modified card names the data changes it doesn't mark itself by their key
     const lines = cardChanges(methodModel.entities[0], [], 'en', [], basisFields(methodModel, methodModel.entities[0]))
     assert.deepEqual(lines, [{key: words, field: 'methods.remove', before: '', after: '', summary: true}])
   }
+  // A list that holds bases and changed in more places than a card shows is only named, never drawn whole with its hashes.
+  const listed3 = input => ['a', 'b', 'c'].map(name => ({name, summary: input, basis: basis(input)}))
+  const manyBefore = {
+    ...extraction([unit({methods: listed3('1')})], []),
+    volatile: [{kinds: ['crate'], path: '/data/methods/*/summary', generated: true, basis: '/data/methods/*/basis'}],
+  }
+  const manyAfter = {...manyBefore, entities: [unit({methods: listed3('2')})]}
+  const many = comparisonModel(manyBefore, manyAfter, await engine.compare(manyBefore, manyAfter))
+  assert.deepEqual(cardChanges(many.entities[0], [], 'en', [], basisFields(many, many.entities[0])), [
+    {key: 'changed', field: 'methods', before: '', after: '', summary: true},
+  ])
   // A key is named as written, never lowercased or split into words, whatever its shape.
   const keyed = extraction([unit({provedFunctions: 1, 'max_retry-count': 1, HTTPStatus: 1, 'payload in Payment.API': 1})], [])
   const rekeyed = extraction([unit({provedFunctions: 2, 'max_retry-count': 2, HTTPStatus: 2, 'payload in Payment.API': 2})], [])
