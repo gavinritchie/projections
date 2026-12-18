@@ -119,7 +119,7 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
       ? focusStart({cards: focused, changed}, area, drawnPadding, openingMargin, align, orientation)
       : contentStart(boxes, area, drawnPadding, openingMargin, align)
   }, [ready, drawnPadding, model, focus, side, orientation])
-  // Across a scope switch the stage keeps its scale, and the drawing stays where it was (`useKeptView`).
+  // Across a scope switch the stage keeps its scale, and a card in view stays where it was (`useKeptView`).
   const [morphing, setMorphing] = useState(false)
   const hold = useHeldScale(switching, scopeKey, drawnScale, fit.scale, morphing)
   const {zoom, scale, keep} = useStageZoom(scroller, props.onAction, fit.scale, {floor, start, ...(hold ? {hold} : {})})
