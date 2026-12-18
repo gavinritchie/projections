@@ -3,6 +3,7 @@
 import {useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import {glideFrames, viewChangeDuration, type HeldScale} from '@githubnext/projections-renderer-kit'
 import {viewChangeAnimationId} from '@githubnext/projections-renderer-sdk/presentation'
+import {startNow} from '@githubnext/projections-renderer-kit/react'
 import {cameraLeastMovePx} from './constants.js'
 
 /**
@@ -127,9 +128,11 @@ export function useKeptView(
     const offset = {x: was.canvas.left - after.left, y: was.canvas.top - after.top}
     if (Math.max(Math.abs(offset.x), Math.abs(offset.y)) < cameraLeastMovePx) return
     const frames = glideFrames({key: content, offset, arrives: false, opens: false}, duration)
-    content.animate(
-      frames.map(({offset: at, x, y}) => ({offset: at, transform: `translate(${x}px, ${y}px)`})),
-      {duration, id: viewChangeAnimationId, composite: 'add'},
+    startNow(
+      content.animate(
+        frames.map(({offset: at, x, y}) => ({offset: at, transform: `translate(${x}px, ${y}px)`})),
+        {duration, id: viewChangeAnimationId, composite: 'add'},
+      ),
     )
   })
 }
