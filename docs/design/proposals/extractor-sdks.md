@@ -81,14 +81,17 @@ declared in one file, seeded from `sdk-go`'s `conformance_test.go` and
 `drift_test.go` ([the suite](#one-conformance-suite)).
 
 **Packaging**: every SDK package at the CLI's version, in lockstep, and every
-extension at its own version, named `GitHubNext.Projections.*` (NuGet),
+extension at its own version. Every package is named under a GitHub-owned
+namespace, never a general one such as `@projections/*`:
+`@githubnext/projections-<ecosystem>` (npm), `GitHubNext.Projections.*` (NuGet),
 `com.githubnext.projections:<artifact>` (Maven), `githubnext-projections` (PyPI,
-RubyGems) and `githubnext_projections` (Hex). Registry ownership and approval
-are deferred, so every package ships through release assets and Git tags until
-then, npm included. Swift and PHP ship from mirror repositories
-(`githubnext/projections-swift`, `-php`), synced by the Release workflow, built
-only when each SDK starts. Our builds never consume our own packages from a
-registry ([packaging](#packaging-and-distribution)).
+RubyGems) and `githubnext_projections` (Hex), with each extension's name
+extending its registry's ([extension names](#extension-names)). Registry
+ownership and approval are deferred, so every package ships through release
+assets and Git tags until then, npm included. Swift and PHP ship from mirror
+repositories (`githubnext/projections-swift`, `-php`), synced by the Release
+workflow, built only when each SDK starts. Our builds never consume our own
+packages from a registry ([packaging](#packaging-and-distribution)).
 
 **Rust libraries that move.** A Rust library for an integration that moves out
 to its ecosystem stays only until its extension ships, and is removed in that
@@ -801,6 +804,24 @@ the reason they move to their registries first once approval comes.
 
 GitHub Packages isn't a channel: it needs authentication even to read public
 packages, so a team couldn't add a dependency without a token.
+
+### Extension names
+
+Extensions are named under the same GitHub-owned namespaces as the SDKs. We
+don't assume we can get a general-sounding name such as an `@projections` scope
+or a `projections` organization, so no package uses one:
+
+| Registry | An extension's name                                     | For example                                         |
+| -------- | ------------------------------------------------------- | --------------------------------------------------- |
+| npm      | `@githubnext/projections-<ecosystem>`                   | `@githubnext/projections-prisma`                    |
+| NuGet    | `GitHubNext.Projections.Extractors.<Name>`              | `GitHubNext.Projections.Extractors.DotnetServices`  |
+| Maven    | `com.githubnext.projections:<ecosystem>`                | `com.githubnext.projections:spring`                 |
+| PyPI     | `githubnext-projections-<ecosystem>`                    | `githubnext-projections-django`                     |
+| RubyGems | `githubnext-projections-<ecosystem>`                    | `githubnext-projections-rails`                      |
+| Hex      | `githubnext_projections_<ecosystem>`                    | `githubnext_projections_phoenix`                    |
+| Composer | `githubnext/projections-<ecosystem>`                    | `githubnext/projections-laravel`                    |
+| Go       | a module path under `github.com/githubnext/projections` | `github.com/githubnext/projections/extensions/gorm` |
+| SwiftPM  | a repository in the `githubnext` organization           | `githubnext/projections-swift`                      |
 
 Each registry gets a `publish-<registry>.yml`, dispatched by the release at its
 tag after approval and inert until configured, as `publish-npm.yml` is, so its
@@ -1718,10 +1739,13 @@ The owner's decisions:
 7. **The held decompositions** (`efcore-schema`,
    [#1185](https://github.com/githubnext/projections/pull/1185), and
    `dotnet-public-api`) stay held until phase 1, with no provisional merge.
-8. **Names.** NuGet: reserve the `GitHubNext.Projections` prefix. Maven:
-   `com.githubnext`, verified by DNS TXT on githubnext.com, so artifacts are
-   `com.githubnext.projections:<artifact>`. PyPI and RubyGems:
-   `githubnext-projections`. Hex: `githubnext_projections`.
+8. **Names.** Every package, SDK or extension, is named under a GitHub-owned
+   namespace, never a general one such as `@projections/*`
+   ([extension names](#extension-names)). npm:
+   `@githubnext/projections-<ecosystem>`. NuGet: reserve the
+   `GitHubNext.Projections` prefix. Maven: `com.githubnext`, verified by DNS TXT
+   on githubnext.com, so artifacts are `com.githubnext.projections:<artifact>`.
+   PyPI and RubyGems: `githubnext-projections`. Hex: `githubnext_projections`.
 9. **The .NET floor.** The SDK targets `net10.0`. The helper keeps whatever
    target it needs to load older applications.
 10. **Registry ownership and approval: deferred.** Packages ship through release
