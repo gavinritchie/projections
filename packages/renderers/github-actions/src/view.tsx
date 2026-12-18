@@ -172,7 +172,13 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
         data-orientation={orientation}
         aria-busy={switching ? 'true' : undefined}
       >
-        <div className="gha-zoom" style={{...(bounds ? {width: bounds.width * scale, height: bounds.height * scale} : {}), ...cameraStyle}}>
+        <div
+          className="gha-zoom"
+          style={{...(bounds ? {width: bounds.width * scale, height: bounds.height * scale} : {}), ...cameraStyle}}
+          // It moves its own cards and arrows across a scope switch (`morphLayout`), and offsets itself to keep the card
+          // in view (`useKeptView`): the page's glide leaves it to that.
+          {...ownViewChange}
+        >
           <div
             ref={canvas}
             className="gha-canvas"
@@ -182,8 +188,6 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
             }}
             data-scale={scale}
             data-projections-content=""
-            // It moves its own cards and arrows across a scope switch (`morphLayout`), not the page's glide.
-            {...ownViewChange}
           >
             {ready && moving && (
               <Arrows
