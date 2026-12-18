@@ -332,10 +332,10 @@ its SDK, and the ecosystem's package manager installs and pins it: for example
 `@githubnext/projections-prisma` as an npm development dependency, or
 `GitHubNext.Projections.Extractors.DotnetServices` as a NuGet package reference.
 A definition names the extension's package, not a script, and core resolves it
-from the dependencies the repository installed and starts it with the
-ecosystem's runtime. Core never installs one: if it's missing, the extraction
-fails, naming the package and how to add it. The package declares, in a
-`projections` field of its manifest, what a built-in's descriptor declares
+from the dependencies installed for the revision being extracted and starts it
+with the ecosystem's runtime. Core never installs one: if it's missing, the
+extraction fails, naming the package and how to add it. The package declares, in
+a `projections` field of its manifest, what a built-in's descriptor declares
 today: its entry and runtime, the protocol version it speaks, its output schema,
 its default renderer, its options schema, the paths that suggest it applies, and
 its timeout and determinism. This works because:
@@ -404,11 +404,14 @@ Each side of a comparison is extracted with the extension version pinned at that
 commit. The extension's resolved version is part of the extraction cache's key
 and of the extraction's provenance, so an upgrade never reuses an extraction the
 old version made, and a reader can see which version made each side. A pull
-request that upgrades an extension shows that upgrade's effect as its own diff,
-beside the code it changes, which is what a reviewer should see. That follows
-from [the invariant](../../../CONTRIBUTING.md#invariants): the CI job that
-installed a commit's dependencies projects that commit, and the base side comes
-from the base commit's own artifact.
+request that upgrades an extension can show that upgrade's effect as its own
+diff, beside the code it changes, which is what a reviewer should see, as long
+as the extension's version stays out of the definition digest, so the two sides
+still pair. In CI this follows from
+[the invariant](../../../CONTRIBUTING.md#invariants): the CI job that installed
+a commit's dependencies projects that commit, and the base side comes from the
+base commit's own artifact. Locally, how each side is pinned, and whether an
+upgrade pairs, are [open questions](#open-questions).
 
 ### Helpers stay inside the extension
 
@@ -1877,29 +1880,59 @@ The owner's decisions:
 The model is decided; these details aren't. They're ordered by
 [the principles](#what-it-optimizes-for): correctness first, then ergonomics,
 then the rest. Two come with proposed answers, marked as proposals for the owner
-to accept or change.
+to accept or change; the first is pending the owner's discussion.
 
 - **Local comparisons across installs** (correctness and ergonomics). In CI each
   side comes from its own commit's artifact. A local comparison of two revisions
   needs each revision's own installed extension, which a checkout of one
-  revision doesn't have; extracting the other side with this side's extension
-  would be wrong.
+  revision doesn't have. Most of the machinery exists: `compare` already picks a
+  source for each side (the extraction cache, a CI artifact with `--ci`, in
+  place, Git objects or a [workspace](../../runner/environments.md)), and for
+  extractors that read Node packages it already installs a commit's own packages
+  in a workspace when its lockfile differs. What's missing is a rule for the
+  extension itself, which is both code that runs and an installed package. Today
+  that gap gives a wrong answer with the right label: a definition that runs an
+  extension from `node_modules` by path, compared with `--definition head`, runs
+  the working tree's extension on the base and labels the extraction `exact`.
 
-  _Proposed:_ a local comparison reads each side the way CI would. A side with a
-  published artifact for its commit is read from it. Otherwise core extracts
-  that side in a [workspace](../../runner/environments.md) of its revision, as
-  toolchain extractors already do: it checks the workspace out at the requested
-  revision and runs the repository's own declared prepare steps there, which
-  install that revision's dependencies with its lockfile, under `--trust`, since
-  they run the repository's commands. A reused workspace is updated to the
-  revision first, and each prepare step re-runs as the workspace rules already
-  say: when its key (argv, directory, variable names and each matched file's
-  blob) changes, and every step after one that ran. The extraction cache's key
-  covers the extension's sources and resolved version, so a local extension
-  whose source changed while the lockfile didn't is extracted again. If a side
-  can't be prepared, the comparison fails, naming that side and what failed; it
-  never falls back to the other side's extension. This is local only: in CI, the
-  invariant still holds.
+  _Proposed, pending the owner's discussion; nothing here is decided:_
+  1. **Pinned by default**, as CI is. Each side comes from the first of: the
+     extraction cache; in place (the working tree, or a clean checkout's
+     `HEAD`); its CI artifact, when artifacts are enabled; or a prepared
+     workspace that runs that revision's own frozen install.
+  2. **The extension resolves from the examined side's install**, never the
+     definition's or the working tree's, and the package, its resolved version
+     and its identity version go into `provenance.extractor` and the extraction
+     cache's key, as a built-in's release does. When the two sides' versions
+     differ, the comparison says so with the attribution that already names a
+     difference in release.
+  3. **The extension's version stays out of `definitionDigest`**, so an
+     upgrade's two sides still pair, and the upgrade shows as an attributed diff
+     rather than the head alone.
+  4. **An explicit "held fixed" mode** runs the working tree's extension on both
+     sides, with each revision's own project dependencies where the extension
+     reads them. A notice says so, and the extraction is `approximate` when the
+     base pinned another version. It's never a silent fallback.
+  5. **Prepare steps come from the examined revision's environment file**, so
+     two sides with different package managers or lockfiles each prepare their
+     own way. The runner reads the definition revision's today.
+
+  Decisions this leaves open, for the owner, one at a time:
+  1. The local default: pinned, or held fixed.
+  2. When a side can't be pinned (no `--trust`, a failed install, a missing
+     package manager, no lockfile): fail, naming the side and the remedies, or
+     fall back to held fixed with a label.
+  3. Where a local extension's dependency on a published extension is pinned: in
+     the project's lockfile, per side, which risks a composition running against
+     another version's steps, or in the definition directory's own lockfile, so
+     it travels with the definition.
+  4. Whether an extension upgrade pairs, with its version in provenance (an
+     attributed diff) or in the definition digest (the head alone); and whether
+     a changed local extension keeps showing the head alone in CI, as changed
+     custom extractor code does today.
+  5. Whether local hosts (the viewer, VS Code and the Copilot canvas) read CI
+     artifacts by default when `gh` is signed in, making a pinned base free in
+     most views at the cost of network calls and an authentication dependency.
 
 - **Trust where the machine isn't the code author's** (safety). Extensions run
   under today's `--trust` model ([trust](#trust)), and that's decided. What's
