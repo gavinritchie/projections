@@ -57,9 +57,11 @@ local extension.
 [three tiers](#conventions-in-three-tiers): options, whose schema each extension
 declares and core validates; CEL rules over any extraction, which core
 evaluates; and, as the deep fallback, a local extension in the repository that
-composes a published extension's steps with its own. Tiers 1 and 2 need no
-`--trust` and no SDK in the team's language. Of 46 built-ins, 37 need only tiers
-1 and 2, two need none, and seven need code regularly: the four dependency
+composes a published extension's steps with its own. Tiers 1 and 2 need no SDK
+in the team's language and add no `--trust` requirement of their own: the
+extension they configure runs under its own rules, so a published extension
+still needs `--trust` ([trust](#trust)). Of 46 built-ins, 37 need only tiers 1
+and 2, two need none, and seven need code regularly: the four dependency
 injection built-ins, `go-request-flows`, `rails-routes` and `phoenix-routes`
 ([every built-in by tier](#every-built-in-by-tier)).
 
@@ -1128,12 +1130,13 @@ as a step makes every team that has one write code, in the extension's language,
 and run it with `--trust`. So conventions come in three tiers, and a team uses
 the lowest one that can say what it means:
 
-1. **Options**, in the definition's `inputs`: no code and no `--trust`. Each
-   extension declares its options' JSON Schema, and core validates a definition
-   against it, so an editor completes and checks them, and a definition with an
-   unknown option fails to load, naming it. Several built-ins already have
-   options of this kind (see [every built-in by tier](#every-built-in-by-tier)).
-   Inside the extension, an option stays sugar over a step a team could write.
+1. **Options**, in the definition's `inputs`: no code, and no `--trust` beyond
+   what the extension itself needs. Each extension declares its options' JSON
+   Schema, and core validates a definition against it, so an editor completes
+   and checks them, and a definition with an unknown option fails to load,
+   naming it. Several built-ins already have options of this kind (see
+   [every built-in by tier](#every-built-in-by-tier)). Inside the extension, an
+   option stays sugar over a step a team could write.
 2. **CEL rules over the extraction**, for what an option can't express: a
    computed field, a condition, a value from two fields. CEL is already
    Projections' expression language for
@@ -1144,9 +1147,9 @@ the lowest one that can say what it means:
    ValidatingAdmissionPolicy and CRD validation rules. A rule reads the items of
    an extraction from any extension, and core evaluates it on the finished
    extraction, so it works the same for every extension, whatever its language.
-   It needs no `--trust`: there are no I/O functions by construction, so it
-   can't read files, run tools or reach the network. A test holds the native
-   interpreter to `rules.wasm`'s results.
+   It adds no `--trust` requirement of its own: there are no I/O functions by
+   construction, so it can't read files, run tools or reach the network. A test
+   holds the native interpreter to `rules.wasm`'s results.
    [#1256](https://github.com/githubnext/projections/pull/1256) landed the
    interpreter for extractors' hooks, linked into an extractor; under this
    proposal core evaluates rules instead, in a worker process of its own under
@@ -1707,7 +1710,8 @@ ship alongside the .NET phase:
 
 Checks: each option and rule gives the extraction its documentation says, on the
 fixtures of every built-in that reads it; a definition with an unknown option or
-an ill-typed rule fails to load, naming it; no convention requires `--trust`.
+an ill-typed rule fails to load, naming it; no option or rule adds a `--trust`
+requirement beyond what its extension needs.
 
 ### Extensions on SDKs we have
 
@@ -1883,13 +1887,18 @@ to accept or change.
 
   _Proposed:_ a local comparison reads each side the way CI would. A side with a
   published artifact for its commit is read from it. Otherwise core extracts
-  that side in a temporary worktree of its revision, after running the
-  repository's own declared prepare steps there (the environment file's, which
-  install that revision's dependencies with its lockfile), under `--trust`,
-  since they run the repository's commands. Prepared worktrees are cached by
-  their lockfiles' digests, so a second comparison reuses them. If a side can't
-  be prepared, the comparison fails, naming that side and what failed; it never
-  falls back to the other side's extension. This is local only: in CI, the
+  that side in a [workspace](../../runner/environments.md) of its revision, as
+  toolchain extractors already do: it checks the workspace out at the requested
+  revision and runs the repository's own declared prepare steps there, which
+  install that revision's dependencies with its lockfile, under `--trust`, since
+  they run the repository's commands. A reused workspace is updated to the
+  revision first, and each prepare step re-runs as the workspace rules already
+  say: when its key (argv, directory, variable names and each matched file's
+  blob) changes, and every step after one that ran. The extraction cache's key
+  covers the extension's sources and resolved version, so a local extension
+  whose source changed while the lockfile didn't is extracted again. If a side
+  can't be prepared, the comparison fails, naming that side and what failed; it
+  never falls back to the other side's extension. This is local only: in CI, the
   invariant still holds.
 
 - **Trust where the machine isn't the code author's** (safety). Extensions run
