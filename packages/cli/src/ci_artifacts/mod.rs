@@ -23,21 +23,43 @@
 //! Any other imported extraction is reused but labelled imported
 //! (`official: false`), because nothing confirms the run its manifest names.
 
+mod comparators;
+mod contract;
 mod github;
 mod index;
 
 use crate::{artifact, runtime::Runner};
 use anyhow::{Context, Result, ensure};
+use contract::CONTRACT;
 use index::{Index, extractions};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex, MutexGuard},
 };
 
-const MANIFEST: &str = "projections.artifact.json";
+/// The resolved repository path and original file bytes for the Action's batch.
+pub(crate) fn batch_comparator(path: &str, bytes: &[u8]) -> Result<Value> {
+    ensure!(
+        path.chars().count() <= CONTRACT.comparator.max_path_length,
+        "Comparator path is too long: {path}"
+    );
+    ensure!(bytes.len() <= CONTRACT.comparator.max_bytes, "Comparator file {path} exceeds 1 MiB");
+    let mut copy = json!({"path":path, "rules":artifact::base64(bytes)});
+    if !crate::project::prefix().is_empty() {
+        copy["project"] = json!(crate::project::prefix());
+    }
+    Ok(copy)
+}
+
+#[derive(Clone)]
+pub struct ComparatorCopy {
+    pub(crate) project: String,
+    pub(crate) path: String,
+    pub(crate) bytes: Arc<[u8]>,
+}
 
 /// The run an artifact came from, and how that was established:
 /// `authentication` is `download` or `attestation`, or `None` for an
@@ -53,7 +75,7 @@ pub(crate) struct Origin {
 /// What CI's artifacts hold for one projection at one commit.
 pub enum Lookup {
     /// Its verified extraction, labelled with the run that produced it.
-    Found(Value),
+    Found(Value, Option<ComparatorCopy>),
     /// None, and, when an artifact source is configured, why: a sentence such
     /// as ``CI hasn't projected `files` at `abc1234`: run 7 is in_progress``.
     Missing(Option<String>),
@@ -76,6 +98,14 @@ pub struct Artifacts {
 }
 
 impl Artifacts {
+    /// Without Git only a full object name identifies an artifact's revision.
+    pub(crate) fn names_commits(&self, before: &str, after: &str) -> bool {
+        self.enabled()
+            && [before, after]
+                .iter()
+                .all(|name| [40, 64].contains(&name.len()) && name.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
+    }
+
     /// Artifacts in `directories`, and, when `download`, the repository's own
     /// CI runs' artifacts, from the workflow files `workflows` names.
     pub fn new(directories: Vec<PathBuf>, download: bool, workflows: Vec<String>) -> Self {
@@ -112,24 +142,22 @@ impl Artifacts {
     /// run and saying whether it is official (authenticated); else why there
     /// is none.
     pub fn find(&self, runner: &Runner, commit: &str, id: &str, digest: &str) -> Result<Lookup> {
-        if !self.enabled() {
-            return Ok(Lookup::Missing(None));
-        }
+        self.lookup(runner, commit, id, Some(digest))
+    }
+
+    fn for_commit(&self, runner: &Runner, commit: &str, matches: impl Fn(&index::Held) -> bool) -> Result<MutexGuard<'_, Option<Index>>> {
         let mut index = self.index.lock().expect("artifact index");
         if index.is_none() {
             *index = Some(self.load_all(runner)?);
         }
-        // An authenticated extraction comes before an imported one.
-        let matching = |index: &Index| {
-            let mut candidates = index
-                .held
-                .iter()
-                .filter(|held| held.commit == commit && held.id == id && held.digest == digest);
-            let first = candidates.clone().find(|held| held.origin.authentication.is_some());
-            first.or_else(|| candidates.next()).cloned()
-        };
-        let mut found = matching(index.as_ref().expect("index"));
-        if found.as_ref().is_none_or(|held| held.origin.authentication.is_none())
+        let mut matching = index
+            .as_ref()
+            .expect("index")
+            .held
+            .iter()
+            .filter(|held| held.commit == commit && matches(held));
+        let found = matching.clone().next().is_some();
+        if !matching.any(|held| held.origin.authentication.is_some())
             && self.download
             && self.attempted.lock().expect("attempts").insert(commit.to_owned())
         {
@@ -144,7 +172,7 @@ impl Artifacts {
             match downloaded {
                 Ok(loaded) => index.as_mut().expect("index").extend(loaded),
                 // Downloading only tried to authenticate a usable import.
-                Err(error) if found.is_some() => {
+                Err(error) if found => {
                     eprintln!(
                         "projections: note: CI's artifact for {commit} couldn't be downloaded, so the imported one is used ({error:#})"
                     );
@@ -156,8 +184,44 @@ impl Artifacts {
                     return Err(error);
                 }
             }
-            found = matching(index.as_ref().expect("index"));
         }
+        Ok(index)
+    }
+
+    pub(crate) fn ids(&self, runner: &Runner, commit: &str) -> Result<BTreeSet<String>> {
+        let index = self.for_commit(runner, commit, |_| true)?;
+        let index = index.as_ref().expect("index");
+        let mut ids: BTreeSet<_> = index
+            .held
+            .iter()
+            .filter(|held| held.commit == commit)
+            .map(|held| held.id.clone())
+            .collect();
+        if let Some(listed) = index.listed.get(commit) {
+            ids.extend(listed.iter().cloned());
+        } else {
+            ensure!(!ids.is_empty(), "Missing CI artifact for {commit}");
+        }
+        Ok(ids)
+    }
+
+    pub(crate) fn lookup(&self, runner: &Runner, commit: &str, id: &str, digest: Option<&str>) -> Result<Lookup> {
+        if !self.enabled() {
+            return Ok(Lookup::Missing(None));
+        }
+        let matches = |held: &index::Held| held.id == id && digest.is_none_or(|digest| held.digest == digest);
+        let index = self.for_commit(runner, commit, matches)?;
+        let mut candidates = index
+            .as_ref()
+            .expect("index")
+            .held
+            .iter()
+            .filter(|held| held.commit == commit && matches(held));
+        let found = candidates
+            .clone()
+            .find(|held| held.origin.authentication.is_some())
+            .or_else(|| candidates.next())
+            .cloned();
         let Some(held) = found else {
             let reason = self.missing(index.as_ref().expect("index"), commit, id);
             return Ok(Lookup::Missing(Some(format!(
@@ -199,7 +263,7 @@ impl Artifacts {
             }
         }
         document["provenance"]["execution"] = execution;
-        artifact::validate_extraction(&document).map(Lookup::Found)
+        Ok(Lookup::Found(artifact::validate_extraction(&document)?, held.comparator))
     }
 
     /// Why the artifacts hold no extraction of `id` at `commit` with the
@@ -225,7 +289,7 @@ impl Artifacts {
         let github = (self.download && !self.directories.is_empty()).then(|| github::GitHub::new(runner, &self.workflows));
         let mut held = Index::default();
         for directory in &self.directories {
-            let manifest_path = directory.join(MANIFEST);
+            let manifest_path = directory.join(&CONTRACT.manifest);
             let manifest = manifest(directory)?;
             let claimed = Origin {
                 repository: format!(
@@ -312,7 +376,7 @@ fn cached(runner: &Runner) -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.join(MANIFEST).is_file())
+        .filter(|path| path.join(&CONTRACT.manifest).is_file())
         .collect()
 }
 
@@ -323,16 +387,28 @@ fn downloads(runner: &Runner) -> Result<PathBuf> {
         .join(crate::extraction_cache::repository_name(&runner.common_directory()?)))
 }
 
-/// An artifact directory's manifest. A directory without one, or with an
-/// invalid one, is an error naming it.
+/// An artifact directory's manifest, of a version the artifact contract
+/// says the CLI reads and within what it imports. A directory without one,
+/// or with an invalid one, is an error naming it.
 fn manifest(directory: &Path) -> Result<Value> {
-    let manifest_path = directory.join(MANIFEST);
-    let manifest = artifact::parse(std::str::from_utf8(&artifact::read_artifact(&manifest_path, 1024 * 1024)?)?)
-        .with_context(|| format!("Invalid CI artifact manifest {}", manifest_path.display()))?;
+    let manifest_path = directory.join(&CONTRACT.manifest);
+    let limits = CONTRACT.import();
+    let manifest = artifact::parse(std::str::from_utf8(&artifact::read_artifact(
+        &manifest_path,
+        limits.manifest_bytes,
+    )?)?)
+    .with_context(|| format!("Invalid CI artifact manifest {}", manifest_path.display()))?;
     ensure!(
-        manifest["format"] == "projections.artifact" && manifest["version"] == 0,
-        "{} is not a projections.artifact manifest",
+        manifest["format"] == "projections.artifact" && CONTRACT.readable(&manifest["version"]).is_some(),
+        "{} is not a projections.artifact manifest of a version this CLI reads",
         manifest_path.display()
+    );
+    let listed = manifest["projections"].as_array().map_or(0, Vec::len);
+    ensure!(
+        listed <= limits.projections,
+        "{} lists {listed} projections, more than the {} the CLI imports",
+        manifest_path.display(),
+        limits.projections
     );
     Ok(manifest)
 }

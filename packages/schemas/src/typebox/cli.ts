@@ -9,7 +9,7 @@
 import Type, {type Static} from 'typebox'
 import {CliDiagnosticSchema, type CliErrorReportSchema, CliErrorSchema, Count, Document, InvalidDefinitionSchema} from './cli-common.js'
 import {
-  type CandidateSchema,
+  CandidateSchema,
   CliAdoptSchema,
   CliExploreSchema,
   CliSweepLineSchema,
@@ -21,6 +21,7 @@ import {
 } from './cli-explore.js'
 import {
   type CheckStepSchema,
+  type RulesProblemSchema,
   CliCachePruneSchema,
   CliCheckSchema,
   CliDoctorSchema,
@@ -58,6 +59,10 @@ export const CliListSchema = define(
           renderer: RendererReference,
           requiresTrust: Type.Boolean({description: 'Whether its extractor runs repository code.'}),
           rendererRequiresTrust: Type.Boolean({description: 'Whether its custom renderer needs explicit trust.'}),
+          source: Type.Union([Type.Literal('defined'), Type.Literal('default')], {
+            description:
+              'Where it comes from: `defined`, a definition file in the repository, or `default`, a built-in default that stands in while the listed revision has no definition files.',
+          }),
           definition: DefinitionSchema,
         }),
       ),
@@ -65,6 +70,12 @@ export const CliListSchema = define(
       defaults: Type.Boolean({
         description: 'Whether the projections are the built-in defaults, because the working tree defines none of its own.',
       }),
+      builtIns: Type.Optional(
+        Type.Array(CandidateSchema, {
+          description:
+            "For the working tree, the built-in projections that apply to the repository but aren't among `projections`, as `projections explore --list` proposes them: none is defined, and adopting one (`projections adopt <id>`) writes its definition.",
+        }),
+      ),
     },
     {description: 'The projections a revision defines, read without running anything (`projections list --json`).'},
   ),
@@ -87,6 +98,13 @@ export const BatchResultSchema = define(
         annotated(Identifier, {description: "A bookmark's projection, for `bookmark run`, whose `id` is the bookmark's."}),
       ),
       extraction: Type.Optional(ExtractionDocumentSchema),
+      comparator: Type.Optional(
+        Closed({
+          path: Type.String(),
+          project: Type.Optional(Type.String()),
+          rules: Type.String({description: 'Base64 of the comparator at the projected revision.'}),
+        }),
+      ),
       comparison: Type.Optional(ComparisonDocumentSchema),
       notices: Type.Optional(Type.Array(Type.String())),
       review: Type.Optional(
@@ -195,6 +213,12 @@ const ExtractorProperties = {
     description:
       "Its default relevance hints for its template's inputs: globs, relative to the project, naming the files whose changes may change what it shows. A definition without `relevance` gets these for its own inputs; empty when any file may.",
   }),
+  configuration: Type.Optional(
+    Type.Array(Type.String(), {
+      description:
+        "Its own configuration globs for its template's inputs: relative to the project, naming repository files that shape what it produces without being what it describes, such as an OpenRewrite recipe. Each extraction records their digests with those of its definition's `configuration`; empty when it reads none.",
+    }),
+  ),
   timeoutMs: Type.Integer({
     minimum: 1,
     maximum: MaxTimeoutMs,
@@ -239,7 +263,15 @@ export const CliValidationSchema = define(
       }),
       scenarios: Type.Optional(annotated(Count, {description: 'The scenarios, for `projections.scenarios`.'})),
       reproduced: Type.Optional(
-        Type.Literal(false, {description: "A comparison by a custom comparator, which wasn't recomputed without `--comparator`."}),
+        Type.Literal(false, {
+          description:
+            "A comparison its comparator wasn't rerun to reproduce, only checked against its extractions: a custom comparator's without `--comparator`, or another CLI version's default or built-in comparator's.",
+        }),
+      ),
+      notices: Type.Optional(
+        Type.Array(Type.String(), {
+          description: "A comparison not reproduced: its notices, which say why when another CLI version's comparator made it.",
+        }),
       ),
     },
     {description: 'A valid saved extraction, comparison or scenarios document (`projections validate --json`).'},
@@ -300,6 +332,8 @@ export type CliSweepLine = Static<typeof CliSweepLineSchema>
 export type CliAdopt = Static<typeof CliAdoptSchema>
 /** One step of a projection's check: its status and message, and any error, details or renderer checks. */
 export type CheckStep = Static<typeof CheckStepSchema>
+/** A structural verification's finding as an editor's problem: its rule, SARIF level, message and place. */
+export type RulesProblem = Static<typeof RulesProblemSchema>
 /** The `projections.check` document `projections check --json` prints. */
 export type CliCheck = Static<typeof CliCheckSchema>
 /** A workspace Projections keeps for the repository, as `projections workspace list --json` lists it. */

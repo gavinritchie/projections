@@ -11,6 +11,7 @@ import {
   affordanceFailures,
   nestedAccents,
   unremovedDashes,
+  dashUnderlays,
   offCentreLabels,
   offPixelChildren,
   paneMarks,
@@ -18,7 +19,9 @@ import {
   kindLineCuts,
   subjectIconPlacements,
   changedValues,
+  changeValueTexts,
   labelLines,
+  textCuts,
   hiddenLines,
   clickBackground,
   clickEntity,
@@ -50,11 +53,22 @@ import {
   stageInsets,
   statusRoom,
   cardInsets,
+  stageFrame,
+  revealTarget,
+  scrollToEnd,
+  hostSelected,
+  watchHostSelection,
+  revealed,
+  footClear,
+  scrollStage,
+  footTarget,
+  headerCounts,
   stageSurface,
   styleSystem,
   visibleEntities,
 } from './measure.js'
 import type {ProbeCall, ProbeLayoutAnswer, ProbeLayoutRequest, SharedLayouts} from './types.js'
+import {alertLength} from './constants.js'
 
 const calls: Record<ProbeCall, (args: unknown) => unknown> = {
   samples: () => entitySamples(),
@@ -85,9 +99,20 @@ const calls: Record<ProbeCall, (args: unknown) => unknown> = {
   stageInsets: () => stageInsets(),
   statusRoom: () => statusRoom(),
   cardInsets: () => cardInsets(),
+  stageFrame: () => stageFrame(),
+  revealTarget: () => revealTarget(),
+  scrollToEnd: () => scrollToEnd(),
+  hostSelected: args => hostSelected(typeof args === 'string' ? args : null),
+  revealed: args => revealed(String(args)),
+  footClear: () => footClear(),
+  scrollStage: args => scrollStage(args === 'start' ? 'start' : 'end'),
+  footTarget: () => footTarget(),
+  headerCounts: () => headerCounts(),
   viewport: () => ({width: innerWidth, height: innerHeight}),
+  frameState: () => frameState(),
   accents: () => nestedAccents(),
   dashes: () => unremovedDashes(),
+  dashUnderlays: () => dashUnderlays(),
   frames: () => [...coveredFrames(), ...claimedOverlays()],
   insets: () => flushText(),
   labels: () => offCentreLabels(),
@@ -101,8 +126,27 @@ const calls: Record<ProbeCall, (args: unknown) => unknown> = {
   textBreaks: () => wordBreaks(),
   kindLines: () => kindLineCuts(),
   subjectIcons: () => subjectIconPlacements(),
+  changeValueTexts: () => changeValueTexts(),
   changedValues: args => changedValues(Array.isArray(args) ? args.filter((id): id is string => typeof id === 'string') : []),
   labelLines: () => labelLines(),
+  textCuts: () => textCuts(),
+}
+
+/**
+ * What the renderer's document shows and how big it is, for a stage that waits for it to arrive at a height: its
+ * viewport, its document's size, whether it is visible, and whether it shows a kit state (waiting, a failure) or cards.
+ */
+function frameState() {
+  const root = document.documentElement
+  const alert = document.querySelector('[role="alert"]')
+  return {
+    viewport: {width: innerWidth, height: innerHeight},
+    document: {height: root.clientHeight, scrollHeight: root.scrollHeight},
+    visibility: document.visibilityState,
+    waiting: document.querySelector('.pk-waiting, [aria-busy="true"]') !== null,
+    alert: alert?.textContent.slice(0, alertLength) ?? null,
+    entities: document.querySelectorAll('[data-entity-id]').length,
+  }
 }
 
 declare global {
@@ -135,6 +179,8 @@ function shareLayouts(port: MessagePort): (answer: ProbeLayoutAnswer) => void {
     waiting.delete(answer.id)
   }
 }
+
+watchHostSelection()
 
 addEventListener('message', event => {
   const data = event.data as {projectionsProbe?: unknown; type?: unknown; layouts?: unknown} | null

@@ -15,6 +15,12 @@ It reads `uv.lock`, `poetry.lock`, `pdm.lock` and pinned requirements files
 straight from the revision's files. It runs no Python, installs nothing and does
 not require `--trust`.
 
+The built-in is composable: it is the default composition of the public
+[`python-packages`](../python-packages/README.md) library's passes, and this
+crate only describes it. A team's own package conventions (its private index's
+packages, the owner each workspace member records in `[tool.<team>]`) are passes
+it adds in a small custom extractor; see [Extending](#extending).
+
 ## Inputs
 
 <!-- prettier-ignore -->
@@ -68,6 +74,18 @@ A project declares:
   (`dev`), PDM's `[tool.pdm.dev-dependencies]`, and uv's
   `[tool.uv] dev-dependencies` (`dev`).
 
+Each project also records what it needs to run and build, from its own
+`pyproject.toml`: `requires-python` (else Poetry's `python` constraint) as
+`requiresPython`, and the PEP 517 and 518 `[build-system]` table's
+`build-backend` as `buildBackend` and `requires` as `buildRequires` (sorted,
+since their order means nothing). They are fields of the project rather than
+relationships: nothing locks build requirements, and they aren't installed with
+the project, so they aren't packages in the graph. A field the manifest doesn't
+set is absent; a `[build-system]` table without `requires` (which PEP 518 makes
+mandatory), or any of these of the wrong type, is an error. Raising
+`requires-python` from `>=3.11` to `>=3.11.5`, switching the build backend or
+adding a build requirement therefore modifies the project.
+
 uv locks each member's requirements itself, so a member's declarations come from
 `uv.lock` (its `dependencies`, `optional-dependencies` and `dev-dependencies`,
 labelled with the `requires-dist` and `requires-dev` specifiers), and a virtual
@@ -120,7 +138,7 @@ or unsupported lockfile is an error.
 <!-- prettier-ignore -->
 | Entity | `id` | `kind` | `data` |
 |---|---|---|---|
-| Project | `project:<normalized name>` | `project` | `path`, `version` from its manifest |
+| Project | `project:<normalized name>` | `project` | `path`; `version`, `requiresPython`, `buildBackend` and `buildRequires` from its manifest |
 | Project without a name (the root) | `project-root` | `project` | as above; labelled `(project root)` |
 | Workspace member without a name | `project:./<path>` | `project` | as above; labelled with its path |
 | Package | `package:<normalized name>`, with a suffix for a copy beside a higher version of the name (below) | `package` | `version`, and `source` (the registry URL, `git+<url>` with the locked commit, or a local path) |
@@ -170,6 +188,64 @@ the `requirements` files read, `unresolved`, `skipped`, and `limitations`.
 Entities and relationships are sorted by ID, so the same revision always
 produces the same extraction.
 
+## Extending
+
+A team's packages follow conventions its package manager knows nothing about:
+the private index its own packages are served from, the team that owns each
+workspace member, recorded in `pyproject.toml` under a `[tool.<team>]` table of
+its own. Add them as a pass of your own after `graph`, which can read the
+project each project entity is drawn from (`database.project(id)`, with its
+whole `pyproject.toml` as `document`) and the locked package behind each package
+(`database.locked(id)`), or before it, to change what was read. The extension is
+a custom extractor: a small Rust program that runs the library's `main` with the
+default composition and your pass. It draws every project, package and
+relationship the built-in draws, under the same IDs:
+
+```rust
+use projections_extractor_python_packages::{PASS_GRAPH, Pass, defaults};
+use serde_json::json;
+
+fn main() -> std::process::ExitCode {
+    // Packages from the company's own index are its own.
+    let internal = Pass::new("internal-packages", |database| {
+        let internal: Vec<String> = database
+            .entities
+            .iter()
+            .filter_map(|entity| entity["id"].as_str())
+            .filter(|id| {
+                database
+                    .locked(id)
+                    .is_some_and(|package| package.source.as_deref().is_some_and(|source| source.starts_with("https://pypi.example.com/")))
+            })
+            .map(str::to_owned)
+            .collect();
+        for entity in &mut database.entities {
+            if entity["id"].as_str().is_some_and(|id| internal.iter().any(|known| known == id)) {
+                entity["data"]["internal"] = json!(true);
+            }
+        }
+        Ok(())
+    });
+    projections_extractor_python_packages::main(defaults().after(PASS_GRAPH, [internal]))
+}
+```
+
+```json
+{
+  "id": "python",
+  "extractor": {
+    "command": ["cargo", "run", "--quiet", "--manifest-path", "tools/python/Cargo.toml"],
+    "sources": ["tools/python"]
+  },
+  "renderer": "dependencies"
+}
+```
+
+The [`python-packages` README](../python-packages/README.md) describes the core
+(the manifest, lockfile and requirements readers and the graph), the passes, and
+the complete example its extension conformance test runs, which also draws each
+workspace member's owner.
+
 ## Tests
 
 `tests/fixtures` holds a uv workspace (`uv-workspace`: a virtual root with a
@@ -184,3 +260,9 @@ lockfiles were written by uv, Poetry and PDM themselves with
 `tests/lockfiles.rs` compares each with its golden `<fixture>.expected.json`;
 regenerate them with
 `PROJECTIONS_UPDATE_GOLDEN=1 cargo test -p projections-extractor-python-dependencies`.
+
+`tests/output.rs` pins the extraction (or failure) the built-in writes for each
+fixture and input in `tests/fixtures/goldens`, byte for byte: each manager's
+fixture, a workspace member as the root, chosen and missing requirements files,
+a manager named or invalid, several lockfiles, a project without a lockfile or a
+manifest, files a manager can't have written, and an absent revision.

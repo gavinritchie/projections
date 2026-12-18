@@ -1,6 +1,7 @@
 //! The shared Projections Engine: strict JSON, extraction validation and
 //! canonicalization, and comparison integrity, for native and Wasm hosts.
 
+pub mod attribution;
 mod canonical;
 pub mod change_counts;
 mod comparison;
@@ -11,6 +12,7 @@ pub mod pairing;
 mod parse;
 pub mod presence;
 pub mod review;
+pub mod revision;
 mod validate;
 pub mod volatility;
 #[cfg(all(target_arch = "wasm32", feature = "abi"))]
@@ -26,8 +28,8 @@ pub use model::{
 };
 pub use pairing::{Pairing, extraction_definition, pairing};
 pub use parse::{
-    DeferredJson, canonical, canonicalize, check_comparison, content, content_value, count_changes, diagnostic_response, handle, normalize,
-    parse_json, semantic, validate_comparison,
+    DeferredJson, attribution as attribution_of, attribution_json, canonical, canonicalize, check_comparison, content, content_value,
+    count_changes, diagnostic_response, handle, normalize, parse_json, revision as validate_revision, semantic, validate_comparison,
 };
 pub use presence::{Presence, PresenceChange, SidePresence, Transition, presence_change};
 /// The Engine's formally verified decisions (see `VERIFICATION.md`).

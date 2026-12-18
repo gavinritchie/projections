@@ -1,0 +1,7 @@
+decomposed:
+  extractors/nuget-dependencies:
+    library: [packages/extractors/nuget]
+    entry: [packages/extractors/nuget-dependencies/src/lib.rs]
+    composition: defaults
+    conformance: packages/extractors/nuget/tests/extend.rs
+pending: []

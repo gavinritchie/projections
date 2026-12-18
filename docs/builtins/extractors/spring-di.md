@@ -136,11 +136,10 @@ arrow:
 
 The summary bar counts services, registrations, implementations, and
 dependencies with their deltas, followed by clickable filters for cards that
-changed lifetime, implementation, service type, or registration count across
-revisions. Comparisons open in unified diff mode and also support side-by-side,
-animated, and swipe views. Graphs fit to the frame unless text would drop below
-8 px, in which case large apps open at readable zoom near the root with scroll
-and zoom controls.
+changed lifetime, implementation, or service type across revisions. Comparisons
+open in unified diff mode and also support side-by-side, animated, and swipe
+views. Graphs fit to the frame unless text would drop below 8 px, in which case
+large apps open at readable zoom near the root with scroll and zoom controls.
 
 ## Start from this definition
 
@@ -197,6 +196,19 @@ and zoom controls.
   excluded by conditions simply don't appear. AOP aspects and interception
   aren't modeled.
 
+## Extending it with your conventions
+
+The built-in is composable: it is composed from the public
+[`spring-beans`](../../../packages/extractors/spring-beans/README.md) library.
+When your code follows conventions Spring knows nothing about, such as a
+stereotype annotation that says which bounded context a service belongs to or a
+company's `@Bean` factory pattern for clients of other teams' services, encode
+each one as a pass that reads the annotations the extractor records on every
+bean's class and `@Bean` method. You write this in a small typed program, run as
+a custom extractor, without forking the built-in; it keeps every item the
+built-in draws, under the same IDs. See
+[Extending](../../../packages/extractors/spring-di/README.md#extending).
+
 ## Related
 
 - [`dependency-injection`](../renderers/dependency-injection.md) — the renderer
@@ -224,7 +236,10 @@ graph you need:
   services, registrations, and implementations and the built-in renderer works
   out of the box.
 - **Additional metadata**, like HTTP endpoints per controller, AOP aspects
-  applied to beans, bound configuration properties, or package ownership.
+  applied to beans, bound configuration properties, or package ownership. A
+  convention you can read from beans' annotations is a pass on top of the
+  built-in instead (see
+  [Extending it with your conventions](#extending-it-with-your-conventions)).
 - **No code execution in CI**, by exporting the bean graph during your test
   suite and loading it via `snapshot` without `--trust`.
 

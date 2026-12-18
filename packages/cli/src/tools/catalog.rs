@@ -44,7 +44,7 @@ pub fn catalog() -> Vec<Tool> {
         Tool {
             name: "list_projections",
             title: "List projections",
-            description: "List the projections this repository defines (in .github/projections or .projections): each one's ID, title, extractor, renderer and comparator, whether it runs repository code (and so needs trust), and definition files that are invalid, with their errors. Call it first to learn the projection IDs the other tools take. Runs nothing.",
+            description: "List the projections this repository defines (in .github/projections or .projections): each one's ID, title, extractor, renderer and comparator, whether it runs repository code (and so needs trust), and definition files that are invalid, with their errors; then the built-in projections that apply here but aren't adopted (explore describes them). Call it first to learn the projection IDs the other tools take. Runs nothing.",
             input_schema: object(
                 json!({"ref": revision("The revision whose definitions to list: a branch, tag or commit; default working-tree (the files on disk)")}),
                 &[],
@@ -139,10 +139,10 @@ pub fn catalog() -> Vec<Tool> {
         Tool {
             name: "run_comparator_tests",
             title: "Run comparator tests",
-            description: "Run custom comparator tests (the X.comparator.test.yaml beside a comparator file X.comparator.yaml), sandboxed, and report each case as pass, fail or skip, with each failure's expectation, message and diff. Defaults to every test file; path selects one, cases some of its cases, projection one projection's run. coverage also reports rule coverage: which of the comparator file's functions, expressions and branches the cases run, and the line of each that none does. Never writes: update_snapshots rewrites snapshots.",
+            description: "Run custom comparator tests (the comparator.test.yaml beside a comparator file comparator.yaml, or X.comparator.test.yaml beside X.comparator.yaml), sandboxed, and report each case as pass, fail or skip, with each failure's expectation, message and diff. Defaults to every test file; path selects one, cases some of its cases, projection one projection's run. coverage also reports rule coverage: which of the comparator file's functions, expressions and branches the cases run, and the line of each that none does. Never writes: update_snapshots rewrites snapshots.",
             input_schema: object(
                 json!({
-                    "path": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "One test file, repository-relative (for example .github/projections/map/map.comparator.test.yaml)"},
+                    "path": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "One test file, repository-relative (for example .github/projections/map/comparator.test.yaml)"},
                     "cases": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 200, "description": "Only these cases of that file, by name (needs path)"},
                     "projection": projection_id("Only the run for this projection's options and revisions"),
                     "coverage": {"type": "boolean", "description": "Also report rule coverage, with what the cases leave uncovered by line"},
@@ -157,11 +157,11 @@ pub fn catalog() -> Vec<Tool> {
         Tool {
             name: "describe_part",
             title: "Describe a built-in part",
-            description: "Describe a built-in part a projection definition can use: an extractor (what it reads, its schema, its inputs, its default renderer, whether it runs repository code, and a definition template), a renderer (the schemas it accepts, the names it answers to and its comparison modes) or the comparator (the default one's options, and rules). Without id, lists the built-ins of that part.",
+            description: "Describe a built-in part a projection definition can use: an extractor (what it reads, its schema, its inputs, its default renderer, whether it runs repository code, and a definition template), a renderer (the schemas it accepts, the names it answers to and its comparison modes) or a comparator (the default one's options, custom comparator files, and the built-in api-compatibility). Without id, lists the built-ins of that part.",
             input_schema: object(
                 json!({
                     "part": {"type": "string", "enum": ["extractor", "renderer", "comparator"], "description": "Which part"},
-                    "id": {"type": "string", "minLength": 1, "maxLength": 100, "description": "The built-in's ID or name (for a comparator: default or custom); omit to list them"},
+                    "id": {"type": "string", "minLength": 1, "maxLength": 100, "description": "The built-in's ID or name (for a comparator: default, custom or api-compatibility); omit to list them"},
                 }),
                 &["part"],
             ),
@@ -227,8 +227,10 @@ pub fn catalog() -> Vec<Tool> {
                     "mode": {"type": "string", "enum": ["side-by-side", "animated", "diff"], "description": "How to present a comparison; default the current view's, else the renderer's"},
                     "progress": {"type": "number", "minimum": 0, "maximum": 1, "description": "Animated mode: the transition's progress, 0 (before) to 1 (after); default the current view's playback position"},
                     "theme": {"type": "string", "enum": ["light", "dark"], "description": "Default the current view's, else light"},
-                    "width": {"type": "integer", "minimum": 320, "maximum": 2560, "description": "Viewport width in CSS pixels; default the current view's, else 1280"},
-                    "height": {"type": "integer", "minimum": 240, "maximum": 1600, "description": "Viewport height in CSS pixels, the most the image is: it is as tall as its card, which hugs the content; default the current view's, else 800"},
+                    "width": {"type": "integer", "minimum": 320, "maximum": 2560, "description": "The image's width in CSS pixels, exactly: wider content is scaled down to fit; default the current view's, else as wide as the content. Not with maxWidth"},
+                    "maxWidth": {"type": "integer", "minimum": 320, "maximum": 2560, "description": "The most the image's width is, in CSS pixels: it hugs the content up to this. Not with width"},
+                    "height": {"type": "integer", "minimum": 240, "maximum": 1600, "description": "The image's height in CSS pixels, exactly: the card fills it, and taller content is scaled down to fit. Not with maxHeight"},
+                    "maxHeight": {"type": "integer", "minimum": 240, "maximum": 1600, "description": "The most the image's height is, in CSS pixels: it hugs the content up to this; default the current view's, else as tall as the content. Not with height"},
                     "definitionRevision": revision("The revision whose definition extracts every side; default the current view's, else working-tree"),
                     "focus": {"type": "string", "enum": ["changes", "all"], "description": "Open the image on a comparison's changes or on everything; default the renderer's choice (a diff opens on its changes when they don't all fit)"},
                     "entity": {"type": "string", "description": "Open the image on one item, by its ID, centred with what it connects to"},
@@ -246,7 +248,7 @@ pub fn catalog() -> Vec<Tool> {
         Tool {
             name: "adopt",
             title: "Adopt projections",
-            description: "Adopt explore candidates the person chose: write each one's definition to .github/projections/<id>.json (never over a file) and bookmark the recent changes it showed most on when recent changes were last checked. Never adopt on your own. The first call previews the files; nothing is written until the write is confirmed. Writing needs trust once the repository defines projections of its own.",
+            description: "Adopt explore candidates the person chose: write each one's definition to .github/projections/<id>/projection.json (never over a file) and bookmark the recent changes it showed most on when recent changes were last checked. Never adopt on your own. The first call previews the files; nothing is written until the write is confirmed. Writing needs trust once the repository defines projections of its own.",
             input_schema: object(
                 json!({
                     "projections": projection_ids("The candidates to adopt (explore lists them), or built-in extractor IDs the person named"),
@@ -263,7 +265,7 @@ pub fn catalog() -> Vec<Tool> {
         Tool {
             name: "set_part",
             title: "Set a definition's part",
-            description: "Change parts of a projection's definition file, keeping its other fields and their order: the extractor (a built-in ID, or {command, sources?}), the comparator ({options: {order: {by, direction?}}} for the default one, or a comparator file: \"<path>.comparator.yaml\" or {file, sources?, options?}) or the renderer (a built-in name, or {bundle, sources?}); null removes an optional part. The first call validates the new definition and previews the diff; writing needs trust. An omitted projection defaults to the one the current view shows (current_view).",
+            description: "Change parts of a projection's definition file, keeping its other fields and their order: the extractor (a built-in ID, or {command, sources?}), the comparator ({options: {order: {by, direction?}}} for the default one, or a comparator file: \".github/projections/<id>/comparator.yaml\" or {file, sources?, options?}) or the renderer (a built-in name, or {bundle, sources?}); null removes an optional part. The first call validates the new definition and previews the diff; writing needs trust. An omitted projection defaults to the one the current view shows (current_view).",
             input_schema: object(
                 json!({
                     "projection": projection_id("The projection ID; default the current view's (current_view)"),

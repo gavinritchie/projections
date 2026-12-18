@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
 use projections_cli::commands::{
-    self, Adopt, Bookmark, Cache, Canvas, Check, Compare, Doctor, Enforce, Explore, Extractor, Init, List, Mcp, Prepare, PullRequest,
-    Reported, Serve, Show, Tokens, Validate, View, Workspace, output,
+    self, Adopt, Bookmark, Cache, Canvas, Check, Compare, Doctor, Enforce, Explore, Extractor, Init, List, Mcp, Migrate, Prepare,
+    PullRequest, Reported, Serve, Show, Tokens, Validate, View, Workspace, output,
 };
 use projections_cli::{assets, diagnostics, help_text, scaffold};
 use std::{
@@ -23,13 +23,14 @@ Build a projection of your codebase:
   check       Verify projections end to end: extraction, comparison and renderer checks
   enforce     Enforce projections' structural rules on one revision: rules files beside their definitions
   doctor      Show what this checkout needs to run its projections, running nothing
+  migrate     Move projections in the deprecated flat layout into their own folders
 
 Look at a codebase:
   show        Show one revision (the working tree by default) through a projection
   view        Show projections in a page on this machine that an agent drives and you watch
   serve       Serve the VS Code extension over standard input and output (--stdio)
   mcp         Serve Projections' tools to a coding agent (an MCP server over standard input and output)
-  list        List the projections a revision defines, running nothing
+  list        List the projections defined here and the built-ins that apply, running nothing
 
 See how a change reshapes it:
   compare     Compare two revisions, or one revision with the working tree
@@ -87,6 +88,8 @@ enum Commands {
     Check(Check),
     /// Enforce projections' structural rules on one revision: rules files beside their definitions
     Enforce(Enforce),
+    /// Move projections in the deprecated flat layout into their own folders
+    Migrate(Migrate),
     /// Show what this checkout needs to run its projections, running nothing
     Doctor(Doctor),
     /// Run the environment's prepare steps: in the working tree, or in the workspace for a commit
@@ -108,7 +111,7 @@ enum Commands {
     /// Add the viewer to the GitHub Copilot app as a canvas, for this repository
     #[command(subcommand)]
     Canvas(Canvas),
-    /// List the projections a revision defines, running nothing
+    /// List the projections a revision defines and, for the working tree, the built-in ones that apply, running nothing
     List(List),
     /// Compare two revisions, or one revision with the working tree
     Compare(Compare),
@@ -207,6 +210,7 @@ fn wants_json(command: &Commands) -> bool {
         Commands::List(args) => args.json,
         Commands::Explore(args) => args.json,
         Commands::Adopt(args) => args.json,
+        Commands::Migrate(args) => args.json,
         Commands::Publish(_) => false,
         Commands::Validate(args) => args.json,
         Commands::Tokens(args) => args.json,
@@ -261,6 +265,11 @@ fn main() -> std::process::ExitCode {
             return failed();
         }
         let report = diagnostics::report(&error);
+        // An input file the command can't use exits as an invalid command line does, never as a failed check would.
+        let failed = || match error.downcast_ref::<projections_cli::runtime::InvalidInput>() {
+            Some(_) => std::process::ExitCode::from(projections_cli::runtime::INVALID_INPUT_STATUS),
+            None => failed(),
+        };
         if json {
             let _ = output(&diagnostics::document(report.clone()), None, 32 * 1024 * 1024);
         }
@@ -309,6 +318,7 @@ async fn run(directory: &Path, command: Commands) -> Result<()> {
         Commands::Canvas(command) => commands::canvas(directory, command),
         Commands::Explore(args) => commands::explore(directory, args).await,
         Commands::Adopt(args) => commands::adopt(directory, args),
+        Commands::Migrate(args) => commands::migrate(directory, args),
         Commands::Publish(_) => anyhow::bail!(
             "projections publish was removed: where the Projections step goes depends on your CI, so your coding agent adds it (projections help agents ci prints its guide), or see {}docs/setup/ci.md",
             projections_cli::docs::DOCS_BASE

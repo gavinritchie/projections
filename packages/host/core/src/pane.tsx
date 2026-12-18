@@ -90,6 +90,11 @@ export interface PaneState {
   /** The shape (width / height) of the content the renderer fits to its stage, if it reports one. */
   aspect?: number
   /**
+   * The frame width, CSS px, that draws the renderer's content whole at its own size, if it reports one (its `width`):
+   * a host that sizes its box to the content, such as a hugging snapshot card, gives the frame this width.
+   */
+  width?: number
+  /**
    * The height, CSS px, the renderer last asked its frame for: its content's height, or while it fills its frame the
    * height it prefers. A host that sizes the frame itself can use it to fit its own box to the content.
    */
@@ -97,6 +102,12 @@ export interface PaneState {
 }
 
 export const loadingPane: PaneState = {status: 'loading', steps: [], rendererErrors: [], rejected: 0, controls: []}
+
+/** A pane's state without its paint acknowledgement (`rendered`, the init and size it answers). */
+function unacknowledged(state: PaneState): PaneState {
+  const {rendered: _rendered, renderedInit: _init, renderedSize: _size, resizedSincePaint: _resized, ...rest} = state
+  return rest
+}
 
 /**
  * The props of `RendererPane`: the bundle and the state to send it (`init`, progress, selection, options), and the
@@ -152,7 +163,40 @@ export function RendererPane(props: RendererPaneProps) {
   const {renderer, init, progress, environment, selectedId, hoveredId} = props
   const container = useRef<HTMLDivElement>(null)
   const frame = useRef<RendererFrame | null>(null)
-  const [lifecycle, send] = useMachine(paneLifecycle, {state: loadingLifecycle})
+  const [lifecycle, send] = useMachine(paneLifecycle, {
+    state: loadingLifecycle,
+    activities: {
+      frames: ({count}, context) => {
+        // A hidden page draws nothing and runs no frames: there's nothing to wait for.
+        const view = globalThis.document
+        if (view.visibilityState === 'hidden') {
+          context.send({type: 'presented'})
+          return () => undefined
+        }
+        // The first frame is the one the revealed frame is first shown in; `presented` comes in the frame after `count`
+        // of them, so the status leaves no sooner than after they're painted.
+        let left = count
+        let handle = 0
+        const tick = () => {
+          if (left === 0) {
+            context.send({type: 'presented'})
+            return
+          }
+          left -= 1
+          handle = requestAnimationFrame(tick)
+        }
+        const hidden = () => {
+          if (view.visibilityState === 'hidden') context.send({type: 'presented'})
+        }
+        view.addEventListener('visibilitychange', hidden)
+        handle = requestAnimationFrame(tick)
+        return () => {
+          cancelAnimationFrame(handle)
+          view.removeEventListener('visibilitychange', hidden)
+        }
+      },
+    },
+  })
   const state = useMemo(() => paneStateOf(lifecycle), [lifecycle])
   // Counts the renderer's `control` messages, each answered with the options once the host has applied it.
   const [controlAnswer, setControlAnswer] = useState(0)
@@ -167,9 +211,15 @@ export function RendererPane(props: RendererPaneProps) {
     callbacks.current = props
     latest.current = {init, progress, selectedId, hoveredId, options, selectedPath, annotations, fill}
   })
-  // A pane can move between roles (the animated frame becomes the after pane), so a new `onState` gets the current state.
+  // A pane can move between roles (the animated frame becomes the after pane), so a new `onState` gets the current state,
+  // and the role it leaves keeps no paint acknowledgement: one it held from before would count as painting what the
+  // frame shows next, when the frame comes back to that role with an init it was sent before.
   const onState = props.onState
+  const reporting = useRef(onState)
   useEffect(() => {
+    const left = reporting.current
+    reporting.current = onState
+    if (left !== onState) left(unacknowledged(state))
     onState(state)
   }, [state, onState])
 
@@ -199,6 +249,7 @@ export function RendererPane(props: RendererPaneProps) {
         case 'failed':
         case 'steps':
         case 'aspect':
+        case 'width':
         case 'height':
         case 'legend':
         case 'summary':
@@ -268,6 +319,10 @@ export function RendererPane(props: RendererPaneProps) {
   useEffect(() => {
     frame.current?.setFill(fill)
   }, [fill])
+  // Before a new init, so the init carries the environment as it is now (`RendererFrame.setInit`).
+  useEffect(() => {
+    frame.current?.setEnvironment(environment)
+  }, [environment])
   useEffect(() => {
     if (initialized.current === init) return
     initialized.current = init
@@ -287,9 +342,6 @@ export function RendererPane(props: RendererPaneProps) {
     frame.current?.hover(hoveredId)
   }, [hoveredId, state.status])
   useEffect(() => {
-    frame.current?.setEnvironment(environment)
-  }, [environment])
-  useEffect(() => {
     if (options) frame.current?.setOptions(options)
   }, [options])
   useEffect(() => {
@@ -304,8 +356,8 @@ export function RendererPane(props: RendererPaneProps) {
     if (action) frame.current?.action(action.id)
   }, [action])
 
-  // The status slot always precedes the frame. While the frame loads (transparent), its status overlays the frame's
-  // whole area, centered in it, so revealing the frame doesn't move anything.
+  // The status slot always precedes the frame. While the frame loads, its status covers the frame's whole area,
+  // centered in it, so revealing the frame doesn't move anything.
   const loading = state.status === 'loading'
   return (
     <div
@@ -336,12 +388,20 @@ export function RendererPane(props: RendererPaneProps) {
                 flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
+                // Opaque: the frame is shown under it for a few frames before it leaves (`paneLifecycle`'s `presenting`).
+                background: frameHostSurface,
               }
             : {display: 'contents'}
         }
       >
-        {props.status?.(state, props.label?.startsWith('before') ? 'before' : props.label?.startsWith('after') ? 'after' : 'main')}
+        {props.status?.(state, labelSide(props.label))}
       </div>
     </div>
   )
+}
+
+/** The side a pane's label names: before, after, or else the one main pane. */
+function labelSide(label: string | undefined): 'before' | 'after' | 'main' {
+  if (label?.startsWith('before')) return 'before'
+  return label?.startsWith('after') ? 'after' : 'main'
 }

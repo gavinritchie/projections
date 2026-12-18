@@ -16,7 +16,9 @@ import {
   type Plan,
 } from '../new-projection-model.js'
 import {byTitle} from '../projections/definitions.js'
+import {definitionDirectories, folderDefinitionPath} from '../definition-layout.js'
 import {CliError, title, type Wizard} from './wizard.js'
+import {statusOk} from '../constants.ts'
 
 /** The built-in extractors (from the CLI) and renderers (from the backend). */
 export async function builtins(wizard: Wizard, folder: vscode.WorkspaceFolder) {
@@ -24,7 +26,7 @@ export async function builtins(wizard: Wizard, folder: vscode.WorkspaceFolder) {
     wizard.runCli(folder, ['extractor', 'list', '--json']).then(stdout => parseExtractors(JSON.parse(stdout))),
     wizard.host.withBackend(folder, async runner => {
       const response = await runner.request({method: 'GET', path: '/api/renderers'})
-      if (response.status !== 200) throw new Error(`Could not list the built-in renderers (${response.status})`)
+      if (response.status !== statusOk) throw new Error(`Could not list the built-in renderers (${response.status})`)
       return parseRenderers(response.body)
     }),
   ])
@@ -68,7 +70,10 @@ export function repository(wizard: Wizard, folder: vscode.WorkspaceFolder) {
   const taken = (id: string) =>
     model.definition(id) !== undefined ||
     model.invalidFor(id) !== undefined ||
-    ['.github/projections', '.projections'].some(base => existsSync(join(root, ...base.split('/'), `${id}.json`))) ||
+    definitionDirectories.some(
+      base =>
+        existsSync(join(root, ...folderDefinitionPath(base, id).split('/'))) || existsSync(join(root, ...base.split('/'), `${id}.json`)),
+    ) ||
     existsSync(join(root, ...directory.split('/'), id))
   return {directory, taken}
 }
@@ -78,7 +83,7 @@ export async function name(wizard: Wizard, folder: vscode.WorkspaceFolder, sugge
   const {taken} = repository(wizard, folder)
   const id = await wizard.input({
     title: `${title}: ID`,
-    prompt: 'The projection ID: letters, digits, ".", "_" or "-". It names the definition file.',
+    prompt: 'The projection ID: letters, digits, ".", "_" or "-". It names the projection folder.',
     value: suggested.id ? freeId(suggested.id, taken) : '',
     placeholder: 'service-map',
     validate: value => idProblem(value, {pattern: wizard.idPattern(), taken}),

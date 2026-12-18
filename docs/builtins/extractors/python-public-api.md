@@ -120,8 +120,8 @@ parser, so reformatting the source (quotes, line breaks) changes nothing:
 - **Properties**: `name: type`, with an `access` attribute that says `read-only`
   or `read and write`.
 - **Constants and variables**: `NAME: type = value`. A module name in capitals,
-  or a `Final` annotation, makes a constant. A value longer than 80 characters
-  is written `...`.
+  or a `Final` annotation, makes a constant. The value is written whole, however
+  long, so a change anywhere in it shows; `contract.value` records a constant's.
 - **Type aliases**: `TypeAlias` annotations, `type` statements, subscripted
   generics assigned at module level (`Headers = dict[str, str]`), `TypeVar`s and
   `NewType`s.
@@ -144,6 +144,19 @@ and the rule that found each.
 | `root` | The project's directory, holding pyproject.toml, relative to the repository; default the root. |
 
 <!-- end generated: inputs -->
+
+## Extending it with your conventions
+
+The built-in is composable: it is composed from the public
+[`python-api`](../../../packages/extractors/python-api/README.md) library. When
+your team marks its API in ways Python's naming rules don't show (an
+`experimental` subpackage that ships but isn't the API yet, or an `@internal`
+decorator on functions that are public only by their names), add the convention
+as a pass: leave modules out before they are parsed, or keep, drop or annotate
+declarations after. You write this in a small typed program, run as a custom
+extractor, without forking the built-in; every other declaration is the
+built-in's, under the same ID. See
+[Extending](../../../packages/extractors/python-public-api/README.md#extending).
 
 ## What a comparison shows
 
@@ -179,12 +192,22 @@ shares.
   `__all__` computed at import time, and names created by `exec`, `globals()` or
   decorators that replace a function aren't seen; the first two are reported as
   warnings.
+- Markers your team gives its API (an `@internal` decorator, an `experimental`
+  subpackage) don't change what is public, unless you add them as a convention
+  (see [Extending](#extending-it-with-your-conventions)).
 - Inherited members are shown only from first-party bases that aren't public
   themselves. A public base's members appear once, on that base.
 - Compiled extension modules (`.so`, `.pyd`) have no source to read. A stub file
   (`.pyi`) beside one is read in its place.
 - The interpreter must parse every module: a package using Python 3.12 syntax
-  needs Python 3.12 or newer to parse with.
+  needs Python 3.12 or newer to parse with. When the interpreter is older than
+  the project's `requires-python` (in `pyproject.toml`, Poetry's
+  `[tool.poetry.dependencies] python`, or `python_requires` in `setup.cfg` or
+  `setup.py`), `projections explore` and `projections doctor` report the Python
+  to install as a need, and a module that then fails to parse fails naming it.
+  Set `python` to an interpreter that new (`python3.14` on `PATH`, or its
+  absolute path). Only the lowest version it accepts counts: a newer interpreter
+  still parses older syntax.
 
 ## Related
 

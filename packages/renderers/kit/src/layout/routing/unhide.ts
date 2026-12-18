@@ -4,8 +4,10 @@ import {trackSpacing} from '../../routes/tracks.js'
 import {courseIndex} from '../../routes/courses.js'
 import type {RoutingContext, Segment} from './context.js'
 import {build} from './build.js'
+import {drawnAs} from './keys.js'
+import {acceptance, accepts} from './objective.js'
 import {moveRun, restoreRun, runAt} from './runs.js'
-import {unhideAttempts} from '../../constants.js'
+import {positionTolerance, unhideAttempts} from '../../constants.js'
 
 /**
  * Last, where a route still runs along one drawn differently (each moved where it was best for its own gap, two turns can
@@ -15,15 +17,19 @@ import {unhideAttempts} from '../../constants.js'
  */
 export function unhide(ctx: RoutingContext): void {
   const all = ctx.all().filter(segment => !!segment.route)
-  const index = courseIndex<Segment>(segment => segment.bundle ?? '')
+  const index = courseIndex<Segment>(drawnAs)
   for (const segment of all) index.set(segment, segment.route ?? [])
   const tried = new Set<Segment>()
   // Whether a segment, indexed again where it now runs, runs along none drawn differently.
-  const clear = (segment: Segment) => {
-    index.set(segment, segment.route ?? [])
-    return index.along(segment).length === 0
-  }
+  const clear = (segment: Segment) =>
+    accepts(acceptance.unhide, undefined, {
+      hidden: () => {
+        index.set(segment, segment.route ?? [])
+        return index.along(segment).length
+      },
+    })
   for (const a of all) {
+    if (!ctx.polishing()) return
     for (const b of index.along(a)) {
       for (const segment of [b, a]) {
         if (tried.has(segment)) continue
@@ -43,7 +49,9 @@ function moveOff(ctx: RoutingContext, segment: Segment, clear: () => boolean): b
   const [low, high] = [start + segment.band[0] + routeRadius, start + segment.band[1] - routeRadius]
   const places: number[] = []
   for (let offset = trackSpacing / 2; places.length < 2 * unhideAttempts && offset <= high - low; offset += trackSpacing / 2) {
-    for (const place of [now + offset, now - offset]) if (place >= low - 0.01 && place <= high + 0.01) places.push(place)
+    for (const place of [now + offset, now - offset]) {
+      if (place >= low - positionTolerance && place <= high + positionTolerance) places.push(place)
+    }
   }
   const saved = segment.run
   for (const place of places.slice(0, unhideAttempts)) {
@@ -61,18 +69,14 @@ function moveOff(ctx: RoutingContext, segment: Segment, clear: () => boolean): b
  * else put back as it was. Whether it moved.
  */
 function reroute(ctx: RoutingContext, segment: Segment, clear: () => boolean): boolean {
-  const saved = {...segment}
+  const saved = segment.drawn
   const corridor = ctx.corridors.get(segment)
   ctx.corridors.delete(segment)
   build(ctx, segment)
   if (clear()) return true
-  if (saved.route) segment.route = saved.route
-  if (saved.bend) segment.bend = saved.bend
-  else delete segment.bend
-  if (saved.band) segment.band = saved.band
-  else delete segment.band
-  if (saved.track === undefined) delete segment.track
-  else segment.track = saved.track
+  // The route drawn before, leaving where the new one does.
+  const now = segment.drawn
+  if (now) segment.drawn = {...saved, route: saved?.route ?? now.route, ...(now.start ? {start: now.start} : {})}
   if (corridor) ctx.corridors.set(segment, corridor)
   clear()
   return false

@@ -2,6 +2,7 @@
 // as renderer controls is `table-controls.ts`; `DataTable` (src/react/data-table.tsx) draws the table.
 import type {ChangeStatus} from '@githubnext/projections-schemas'
 import {isChanged} from './emphasis.js'
+import {compareIds} from '@githubnext/projections-renderer-sdk/order'
 
 /** A cell's value, as a column reads it from one version of a row: what it sorts by and, by default, shows. */
 export type TableValue = string | number | boolean | null | undefined
@@ -45,6 +46,13 @@ export interface TableRow<T> {
   status: ChangeStatus
   /** True when the item kept its identity under another ID. */
   renamed?: boolean | undefined
+  /**
+   * The other selection IDs the row presents besides its own (its `data-entity-aliases`, the SDK's
+   * `entityAliasesAttribute`): a row that stands for more than one entity or relationship, such as one whose cells are
+   * relationships. The host's hover, selection and filter of an alias find the row, and the renderer checks count the
+   * aliases as drawn by it, its status and changed cells included.
+   */
+  aliases?: readonly string[] | undefined
 }
 
 /** The version of a row a table sorts and labels it by: After's, or Before's for a removed row. */
@@ -139,7 +147,7 @@ export function sortTableRows<T, R extends TableRow<T>>(
         if (compared) return sign * compared
       }
     } else if (!column) return order.get(a.id)! - order.get(b.id)!
-    return collator.compare(label(x), label(y)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    return collator.compare(label(x), label(y)) || compareIds(a.id, b.id)
   })
 }
 

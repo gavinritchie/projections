@@ -11,6 +11,11 @@ export const declarationLimit = 500
  */
 export const compactRows = 30
 
+// object-members.ts
+
+/** Above this many pairs of object types a union lost and gained (lost × gained), none is matched: each is lost or gained whole. */
+export const objectPairBudget = 10_000
+
 // overload-merge.ts
 
 /** Two overloads at least this alike (`tokenSimilarity`) are one overload changed, rather than one removed and one added. */
@@ -29,3 +34,18 @@ export const dataChangeLimit = 6
 
 /** Above this many token pairs two texts are compared as wholes. */
 export const tokenBudget = 250_000
+/** How much work the token diff may do, in token pairs compared, per pair of its budget: a bound for the longest texts. */
+export const tokenWorkFactor = 4
+
+// names.ts
+
+/** The most times a readable ID is percent-decoded: an ID nests others, each encoded once more than the one around it. */
+export const mostIdDecodings = 8
+
+// name-fit.ts
+
+/**
+ * A signature at most this many of its lines tall is one line: line boxes round, and a changed run's tint or a struck
+ * value can add a few pixels, never half a line.
+ */
+export const oneLineFactor = 1.5

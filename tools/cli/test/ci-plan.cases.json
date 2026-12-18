@@ -89,7 +89,7 @@
       "expect": {
         "renderers": ["graph"],
         "suitesInclude": ["packages/renderers/harness"],
-        "harnessJobs": 13
+        "harnessJobs": 15
       }
     },
     {
@@ -107,7 +107,7 @@
       "expect": {
         "renderers": [],
         "suitesInclude": ["packages/renderers/harness"],
-        "harnessJobs": 13
+        "harnessJobs": 15
       }
     },
     {
@@ -120,7 +120,8 @@
             "ubuntu-latest, checks",
             "ubuntu-latest, Node",
             "ubuntu-latest, Rust",
-            "macos-latest, Rust",
+            "macos-latest, Rust 1/2",
+            "macos-latest, Rust 2/2",
             "macos-latest, Node"
           ],
           "windows": true,
@@ -178,10 +179,7 @@
       "expect": {
         "full": true,
         "docsOnly": false,
-        "allBrowserJobs": true,
-        "jobs": {
-          "merge-queue": []
-        }
+        "allBrowserJobs": true
       }
     },
     {
@@ -192,33 +190,7 @@
         "full": true,
         "allBrowserJobs": true,
         "jobs": {
-          "actions-lock": true,
-          "merge-queue": []
-        }
-      }
-    },
-    {
-      "name": "The merge queue runs its fast Linux subset alone: no macOS, Windows or WebKit job, and the CLI's browser suite in Chromium",
-      "files": [],
-      "events": ["merge_group"],
-      "expect": {
-        "full": false,
-        "docsOnly": false,
-        "browser": [],
-        "macos": [],
-        "jobs": {
-          "merge-queue": ["checks", "Node", "Rust", "Rust checks", "browser"],
-          "docs": false,
-          "public-product": [],
-          "verus": false,
-          "windows": false,
-          "windows-node": false,
-          "windows-integration": [],
-          "package": false,
-          "release-config": false,
-          "coverage": false,
-          "mutants-diff": false,
-          "actions-lock": false
+          "actions-lock": true
         }
       }
     },
@@ -246,7 +218,7 @@
       "name": "Any file of a crate is a Rust change, and Markdown test data is not documentation",
       "each": true,
       "files": [
-        "packages/extractors/github-agentic-workflows/vendor/gh-aw/fields.json",
+        "packages/extractors/agentic-workflows/vendor/gh-aw/fields.json",
         "packages/extractors/github-agentic-workflows/tests/fixtures/public/.github/workflows/firewall.md"
       ],
       "expect": {
@@ -303,7 +275,8 @@
             "ubuntu-latest, checks",
             "ubuntu-latest, Node",
             "ubuntu-latest, Rust",
-            "macos-latest, Rust",
+            "macos-latest, Rust 1/2",
+            "macos-latest, Rust 2/2",
             "macos-latest, Node"
           ],
           "windows-node": true,
@@ -352,7 +325,7 @@
         "Cargo.lock"
       ],
       "expect": {
-        "productIncludes": ["macos-latest, Rust", "macos-latest, Node"]
+        "productIncludes": ["macos-latest, Rust 1/2", "macos-latest, Rust 2/2", "macos-latest, Node"]
       }
     },
     {
@@ -361,7 +334,7 @@
       "files": [
         "packages/sdk/src/extractor.ts",
         "packages/cli/src/headless.js",
-        "packages/extractors/github-agentic-workflows/vendor/gh-aw/fields.json"
+        "packages/extractors/agentic-workflows/vendor/gh-aw/fields.json"
       ],
       "expect": {
         "jobs": {
@@ -394,7 +367,7 @@
       "files": ["packages/renderers/sdk/src/protocol.ts", "packages/schemas/src/domains.ts", "packages/engine/js/src/index.ts"],
       "expect": {
         "renderers": [],
-        "harnessJobs": 13
+        "harnessJobs": 15
       }
     },
     {

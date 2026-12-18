@@ -6,9 +6,11 @@ mod batch;
 mod borrowing;
 mod build_outputs;
 mod cache_key;
+mod cache_scope;
 mod capture;
 mod compare;
 mod components;
+mod configuration;
 mod container;
 mod definitions;
 mod diagnostics;
@@ -16,6 +18,7 @@ mod document;
 mod entries;
 mod environment;
 mod evidence_files;
+mod executables;
 mod extract;
 mod extractor_output;
 mod files_access;
@@ -28,6 +31,7 @@ pub mod limits;
 mod listing;
 mod output;
 mod own_files;
+mod partial;
 mod placement;
 mod portable;
 pub(crate) mod process;
@@ -37,6 +41,7 @@ mod revision;
 pub mod scope;
 pub mod sizes;
 mod stale_outputs;
+mod supplied;
 mod temporary;
 mod unprepared;
 mod upstream;
@@ -53,10 +58,16 @@ pub use extract::{definition_scope, determinism, effective_scope, timeout_ms, ti
 pub(crate) use install::{LOCKFILES as JAVASCRIPT_LOCKFILES, reads_node_packages};
 pub(crate) use install_report::unavailable_for;
 pub use install_report::{InstallFailure, install_notices};
+pub use partial::{CloneShape, Partial};
 pub use process::{ProcessFailure, which, which_in};
 pub use reasons::{Circumstance, error_line, located_line, process_reason, reported_failure, with_circumstances};
 pub use revision::read_regular;
-pub use verify::{RulesSource, UnreadableRules, Verify, canonical_inputs, record, rules_paths, test as test_rules, verify};
+pub use supplied::{Accepted, Edited, INVALID_INPUT_STATUS, InvalidInput};
+/// Removes a directory tree, read-only directories (Go's module cache) included.
+pub(crate) use temporary::remove as remove_tree;
+pub use verify::{
+    InvalidRules, RulesSource, UnreadableRules, Verify, canonical_inputs, may_hold_rules, record, rules_paths, test as test_rules, verify,
+};
 
 use std::{
     collections::BTreeMap,
@@ -133,6 +144,8 @@ pub struct Runner {
     /// The commits whose own Node packages couldn't be installed since they were last taken
     /// ([`Runner::take_install_failures`]), shared by every runner detached from this one.
     install_failures: Arc<Mutex<Vec<InstallFailure>>>,
+    /// What kind of clone the repository is, found once ([`Runner::clone_shape`]).
+    clone_shape: Arc<std::sync::OnceLock<CloneShape>>,
 }
 
 /// How a runner chooses where extractions come from, set by command-line flags
@@ -197,6 +210,7 @@ impl Runner {
             toolchain: Arc::new(std::sync::OnceLock::new()),
             regenerate: false,
             install_failures: Arc::new(Mutex::new(Vec::new())),
+            clone_shape: Arc::new(std::sync::OnceLock::new()),
         }
     }
 

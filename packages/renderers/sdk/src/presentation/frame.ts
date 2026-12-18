@@ -1,9 +1,10 @@
 // A presentation frame: every item at one progress, timed by the comparison's steps.
 import type {Entity, Extraction, Relationship} from '@githubnext/projections-schemas'
-import {emphasisRise, scheduleSteps, stepProgress, type ScheduledStep} from '../schedule.js'
+import {emphasisRise, scheduleSteps, stepProgress, takesTime, type ScheduledStep} from '../schedule.js'
 import type {PresentedOrder} from '../steps.js'
 import {snapshotChanges, type EntityChange, type PresentedChanges} from './changes.js'
 import {diffEmphasis, phaseProgress, stepPhases, unit} from './progress.js'
+import {showsAfter} from '../crossover.js'
 
 /**
  * Visibility of an item at `local`, its progress through its own comparison
@@ -131,11 +132,14 @@ export function createFrame(after: Extraction, changes?: PresentedChanges, progr
     return step ? stepProgress(step, t) : 0
   }
   const rise = (id: string) => emphasisRise(stepOf.get(id), t)
-  const staged = schedule.length
-    ? schedule.reduce((sum, step) => sum + phaseProgress(stepProgress(step, t), stepPhases.move), 0) / schedule.length
-    : t >= 1
-      ? 1
-      : 0
+  // How far the comparison's motion has gone: the mean of the steps that take time (`takesTime`), or (with none) done
+  // only at the end. A step of 0 slots changes at one progress, so it never moves the shared clock while the host holds.
+  const timed = schedule.filter(takesTime)
+  const stagedProgress = () => {
+    if (!timed.length) return t >= 1 ? 1 : 0
+    return timed.reduce((sum, step) => sum + phaseProgress(stepProgress(step, t), stepPhases.move), 0) / timed.length
+  }
+  const staged = stagedProgress()
   const emphasis = diffEmphasis(t)
   const aliases = new Map<string, string>()
   const nodes: Presented<Entity>[] = []
@@ -143,7 +147,7 @@ export function createFrame(after: Extraction, changes?: PresentedChanges, progr
     if (change.before) aliases.set(change.before.id, change.id)
     if (change.after) aliases.set(change.after.id, change.id)
     const q = local(change.id)
-    const entity = q < 0.5 ? (change.before ?? change.after) : (change.after ?? change.before)
+    const entity = showsAfter(q) ? (change.after ?? change.before) : (change.before ?? change.after)
     if (!entity) throw new Error(`Comparison node ${change.id} has no entity`)
     const opacity = presence(change, q)
     const scale = rise(change.id)
@@ -163,7 +167,7 @@ export function createFrame(after: Extraction, changes?: PresentedChanges, progr
   const edges: PresentedEdge[] = []
   for (const change of changes.relationships) {
     const q = local(change.id)
-    const entity = q < 0.5 ? (change.before ?? change.after) : (change.after ?? change.before)
+    const entity = showsAfter(q) ? (change.after ?? change.before) : (change.before ?? change.after)
     if (!entity) throw new Error(`Comparison edge ${change.id} has no entity`)
     const from = aliases.get(entity.from) ?? entity.from
     const to = aliases.get(entity.to) ?? entity.to
@@ -174,7 +178,7 @@ export function createFrame(after: Extraction, changes?: PresentedChanges, progr
       change.after &&
       (aliases.get(change.before.from) !== aliases.get(change.after.from) || aliases.get(change.before.to) !== aliases.get(change.after.to))
     ) {
-      opacity *= q < 0.5 ? 1 - phaseProgress(q, stepPhases.fadeOut) : phaseProgress(q, stepPhases.fadeIn)
+      opacity *= showsAfter(q) ? phaseProgress(q, stepPhases.fadeIn) : 1 - phaseProgress(q, stepPhases.fadeOut)
     }
     opacity = Math.min(opacity, visible.get(from) ?? 0, visible.get(to) ?? 0)
     const scale = rise(change.id)

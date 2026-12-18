@@ -134,10 +134,12 @@ value reads:
 The kit does this from the held pane the shell provides (`HeldPane`, read with
 `useHeldPane`): `stepEmphasis` gives the other side's changes no emphasis, and
 the value components show the pane's own value in its hue. Containers that hold
-changes stay neutral in every mode (the `nested-accents` rule): no fill, a
-neutral edge and band. Their status words keep their change's hue, as every
-status word does. No sign is drawn in a held pane, a chip's included, whatever
-`sign` says.
+changes never have a hue under them in any mode (the `nested-accents` rule): no
+fill, so what changed inside sits on a neutral body. A modified item keeps its
+amber edge and light amber status band; other containers holding changes have a
+neutral edge and band. Status words keep their change's hue, as every status
+word does. No sign is drawn in a held pane, a chip's included, whatever `sign`
+says.
 
 ## Growing signs
 
@@ -166,3 +168,13 @@ when anything holding one moves or resizes, or anything moves up or down.
 When `neutral-endpoints` fails, its message names the property that changed, or
 the part one side draws and the other doesn't. Run just that check while you fix
 it: `projections check -p <id> --scenario <id> --only neutral-endpoints`.
+
+A unit whose whole form is taken over both revisions, so it never changes while
+scrubbing, can't look at an endpoint as that revision alone draws it: the
+dependency-injection renderer's card for a service registered more than once in
+either revision lists its registrations in both, as tall as the taller
+revision's rows. Mark such a unit with the kit's `unionFormMark(reason)`
+(`data-projections-union-form`), and `neutral-endpoints` lists how it differs as
+exempt, with the reason, rather than failing. It exempts the whole unit, so
+prefer a form each revision alone draws alike, and mark only what the transition
+must share.

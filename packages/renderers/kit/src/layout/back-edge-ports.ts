@@ -1,7 +1,8 @@
 // Where back edges leave their sources: a port per bundle, shared with the source's relationships drawn alike.
-import {portInset, portSpacing} from '../routes/ports.js'
+import {portInset} from '../routes/ports.js'
 import {compareIds, type LayoutEdge} from './model.js'
 import type {Centred, CycleRouting, Frame} from './cycle-frame.js'
+import {layoutEpsilon, portSlotStep, portSpacings, slotScanSpan} from '../constants.js'
 
 /** Out ports already on each card's out face, by bundle, as offsets across from its middle. */
 function outPorts(input: CycleRouting, frame: Frame): Map<string, Map<string, number>> {
@@ -22,11 +23,10 @@ function outPorts(input: CycleRouting, frame: Frame): Map<string, Map<string, nu
  */
 function slots(taken: readonly number[], count: number, limit: number, spacing: number, from: 'high' | 'low'): number[] {
   const found: number[] = []
-  const step = 0.5
-  for (let index = 0; index <= (4 * limit) / step && found.length < count; index++) {
-    const offset = from === 'high' ? limit - index * step : -limit + index * step
-    if (Math.abs(offset) > limit + 1e-6) break
-    if ([...taken, ...found].every(other => Math.abs(other - offset) >= spacing - 1e-6)) found.push(offset)
+  for (let index = 0; index <= (slotScanSpan * limit) / portSlotStep && found.length < count; index++) {
+    const offset = from === 'high' ? limit - index * portSlotStep : -limit + index * portSlotStep
+    if (Math.abs(offset) > limit + layoutEpsilon) break
+    if ([...taken, ...found].every(other => Math.abs(other - offset) >= spacing - layoutEpsilon)) found.push(offset)
   }
   return found
 }
@@ -38,18 +38,18 @@ function slots(taken: readonly number[], count: number, limit: number, spacing: 
  * its own.
  */
 export function freePorts(taken: readonly number[], count: number, limit: number): number[] {
-  for (const spacing of [portSpacing, 12, 8, 6]) {
+  for (const spacing of portSpacings) {
     if (!taken.length) {
       const centred = Array.from({length: count}, (_, index) => (index - (count - 1) / 2) * spacing)
-      if (centred.every(offset => Math.abs(offset) <= limit + 1e-6)) return centred
+      if (centred.every(offset => Math.abs(offset) <= limit + layoutEpsilon)) return centred
       continue
     }
     const free: number[] = []
-    for (let offset = Math.max(...taken) + spacing; offset <= limit + 1e-6; offset += spacing) free.push(offset)
-    for (let offset = Math.min(...taken) - spacing; offset >= -limit - 1e-6; offset -= spacing) free.push(offset)
+    for (let offset = Math.max(...taken) + spacing; offset <= limit + layoutEpsilon; offset += spacing) free.push(offset)
+    for (let offset = Math.min(...taken) - spacing; offset >= -limit - layoutEpsilon; offset -= spacing) free.push(offset)
     // Then the room between ports already there.
     for (const offset of slots(taken, count, limit, spacing, 'high')) if (!free.includes(offset)) free.push(offset)
-    const apart = free.filter((offset, index) => free.slice(0, index).every(other => Math.abs(other - offset) >= spacing - 1e-6))
+    const apart = free.filter((offset, index) => free.slice(0, index).every(other => Math.abs(other - offset) >= spacing - layoutEpsilon))
     if (apart.length >= count) return apart.slice(0, count)
   }
   // More bundles than the face holds a few units apart: spread over it, apart from each other at least.
@@ -100,7 +100,7 @@ export function enterPorts(
   for (const [id, {edges, box}] of byTarget) {
     const limit = frame.breadth(box) / 2 - portInset
     const taken = [...(leaving.get(id)?.values() ?? [])]
-    const spacings = [portSpacing, 12, 8, 6]
+    const spacings = portSpacings
     const offsets =
       spacings.map(spacing => slots(taken, edges.length, limit, spacing, 'high')).find(found => found.length === edges.length) ??
       slots([], edges.length, limit, Math.max(1, (2 * limit) / Math.max(1, edges.length - 1)), 'high')

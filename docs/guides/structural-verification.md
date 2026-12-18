@@ -17,8 +17,8 @@ format.
 
 ## Write a rule
 
-Rules live beside the projection they judge, in
-`.github/projections/<id>.rules.yaml`. For the built-in `workspace-dependencies`
+Rules live in the folder of the projection they judge, in
+`.github/projections/<id>/rules.yaml`. For the built-in `workspace-dependencies`
 projection of an npm workspace:
 
 ```yaml
@@ -65,8 +65,8 @@ rules:
 
 ## Test it
 
-Rule tests live in `.github/projections/<id>.rules.test.yaml`. Each case is one
-small extraction and what each rule must find in it:
+Rule tests live beside them, in `.github/projections/<id>/rules.test.yaml`. Each
+case is one small extraction and what each rule must find in it:
 
 ```yaml
 format: projections.rule-tests
@@ -132,9 +132,9 @@ records one. A violation whose items cite no file, such as a Django model label,
 is at its rule in the rules file.
 
 ```text
-✗ workspace-dependencies (.github/projections/workspace-dependencies.rules.yaml): fail
+✗ workspace-dependencies (.github/projections/workspace-dependencies/rules.yaml): fail
   ✗ ui-never-reaches-db [required] violation: 1 unexcepted, 0 excepted of 2 selected
-      ✗ `ui` reaches `db` through `ui` → `api` → `db`: `ui` never reaches `data` (ui-never-reaches-db).
+      ✗ `ui` reaches `db` through `ui` → `api` → `db` (ui-never-reaches-db). The UI never depends on the database layer, directly or not.
         at packages/ui/package.json
 ```
 
@@ -150,6 +150,16 @@ terminal the marks and results are coloured. `NO_COLOR` turns colour off, and
 
 The exit status is 0 when every projection passes or only warns, and 1 when any
 fails. `--strict` fails on an inconclusive rule too.
+
+`--from FILE` judges a saved extraction instead of extracting: what
+`projections show -p ID --output FILE` wrote, unedited, whose digest and
+projection `enforce` checks and which it judges as the revision it records, by
+that revision's rules (fetch a commit the clone lacks), or extractor output,
+which the working tree's definition of the projection makes a document. A file
+it can't judge (anything else, a saved extraction changed after it was saved, or
+another projection's) is an input error, not a failed rule: it exits 2 with a
+`projections.error` document (`INVALID_INPUT`) that names what `--from` takes,
+and judges nothing.
 
 ## See it in the viewer
 
@@ -171,6 +181,14 @@ says so ("1 exception to update") and the panel says what to change. Editing the
 rules file enforces it again on the extractions shown. A rules file that can't
 be enforced never keeps the extraction from showing: a notice says why (in
 `projections view`, that it couldn't be; `projections enforce` says why).
+
+In VS Code, the extension's projection tabs and Inspector panel show the same in
+VS Code's controls, and the Testing view runs the rule tests, one item per case
+with a gutter button, and each projection's **Rules** check. A Rules check, or
+**Projections: Enforce Structural Rules**, puts what the rules find in Problems:
+a required rule's violation as an error and an advisory rule's as a warning, at
+the code its evidence cites or else at the rule (see
+[Structural rules](../../packages/integrations/vscode/README.md#structural-rules)).
 
 ## Record existing debt
 
@@ -215,15 +233,15 @@ reason:
 
 The [Projections Action](../setup/ci.md) is the projection step. For every
 projection with a rules file, it enforces the rules read from the commit it
-projects, writes a verification document beside the extraction in the artifact
-(`projections/<id>.verification.json`), reports each violation as an annotation
-on the code its evidence cites, as the CLI located it (the file, and the line
-when the extraction records one, so it shows in the pull request's diff) or,
-when it cites none, on the rules file, and lists the results in the job summary
-and pull request comment: unexcepted violations first, then stale and loose
-exceptions, then excepted violations. A failed verification fails the job,
-separately from an extraction failure; set the Action's `enforce: false` to
-report without failing.
+projects, writes a verification document with the extraction in the artifact
+(`verifications/<id>.json`), reports each violation as an annotation on the code
+its evidence cites, as the CLI located it (the file, and the line when the
+extraction records one, so it shows in the pull request's diff) or, when it
+cites none, on the rules file, and lists the results in the job summary and pull
+request comment: unexcepted violations first, then stale and loose exceptions,
+then excepted violations. A failed verification fails the job, separately from
+an extraction failure; set the Action's `enforce: false` to report without
+failing.
 
 On a pull request, the Action projects GitHub's merge commit, so a rule catches
 a violation that only the combination of two pull requests creates, as long as
@@ -262,7 +280,7 @@ It is written from what's on disk, like the rest of enforcement:
 {
   "ruleId": "workspace-dependencies/ui-never-reaches-db",
   "level": "error",
-  "message": {"text": "`ui` reaches `db` through `ui` → `api` → `db`: `ui` never reaches `data` (ui-never-reaches-db)."},
+  "message": {"text": "`ui` reaches `db` through `ui` → `api` → `db` (ui-never-reaches-db). The UI never depends on the database layer, directly or not."},
   "locations": [{"physicalLocation": {"artifactLocation": {"uri": "packages/ui/package.json", "uriBaseId": "%SRCROOT%"}}}],
   "partialFingerprints": {"primaryLocationLineHash": "db88a92e0aa1c32eef27d436071d38ab"}
 }
@@ -324,5 +342,6 @@ extraction partial, which makes a rule with no observed counterexample
 
 Extraction can still run code (a DI container, a build), so a verdict holds for
 the inputs the definition declares. Exceptions are judged against those
-canonical inputs: an extraction made any other way, such as one supplied with
-`--from`, enforces what it observes but never finds an exception stale.
+canonical inputs: an extraction made any other way, such as extractor output
+supplied with `--from`, enforces what it observes but never finds an exception
+stale.

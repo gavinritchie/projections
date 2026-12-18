@@ -105,18 +105,24 @@ export function sampleAnnotations(item: Fixture): TargetAnnotation[] {
 }
 
 /** A rule's result in `sampleVerification`. */
-function sampleResult(rule: string, body: VerificationResult['body'], violations: VerificationResult['violations']): VerificationResult {
+function sampleResult(
+  rule: string,
+  body: VerificationResult['body'],
+  violations: VerificationResult['violations'],
+  level: VerificationResult['level'] = 'required',
+): VerificationResult {
   const unexcepted = violations.filter(violation => violation.exception === undefined).length
+  const broken: VerificationResult['enforcement'] = level === 'advisory' ? 'warn' : 'fail'
   return {
     rule,
     description: `The ${rule} rule.`,
     body,
-    level: 'required',
+    level,
     outcome: violations.length ? 'violation' : 'pass',
     coverage: 'complete',
     selected: violations.length,
     violations,
-    enforcement: unexcepted ? 'fail' : 'pass',
+    enforcement: unexcepted ? broken : 'pass',
     excepted: violations.length - unexcepted,
     unexcepted,
     staleExceptions: [],
@@ -129,7 +135,8 @@ function sampleResult(rule: string, body: VerificationResult['body'], violations
 
 /**
  * A verification of the scenario's extraction (its After), as `projections enforce` would write one: a relationship
- * that breaks a rule, a cycle through two entities, an excepted violation and a rule that couldn't judge it.
+ * that breaks a rule, a cycle through two entities, an excepted violation, an advisory rule's violation and a rule
+ * that couldn't judge it.
  */
 export function sampleVerification(item: Fixture): Verification {
   const {entities, relationships}: Pick<Extraction, 'entities' | 'relationships'> = item.after ??
@@ -143,7 +150,7 @@ export function sampleVerification(item: Fixture): Verification {
     projection: 'scenario',
     revision: null,
     extraction: {digest: null, inputs: {}, canonicalInputs: true, completenessDeclared: false},
-    rules: {path: '.github/projections/scenario.rules.yaml', digest: 'sha256:0'},
+    rules: {path: '.github/projections/scenario/rules.yaml', digest: 'sha256:0'},
     exceptions: {current: true, recordedWith: null, extractor: null},
     selectors: {},
     enforcement: 'fail',
@@ -182,6 +189,16 @@ export function sampleVerification(item: Fixture): Verification {
                 reason: 'Shared by every team.',
               },
             ]),
+          ]
+        : []),
+      ...(second
+        ? [
+            sampleResult(
+              'small-modules',
+              'must',
+              [{entity: second.id, message: `\`${second.id}\` is over its size budget (small-modules).`, evidence: evidence([second.id])}],
+              'advisory',
+            ),
           ]
         : []),
       {

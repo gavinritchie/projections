@@ -3,6 +3,7 @@
 import type {KindLineCut, WordBreak} from '../types.js'
 import {describe, visible, visuallyHidden} from './paint.js'
 import {loneSeparators} from './separators.js'
+import {breakContext, listedFindings} from '../constants.js'
 
 // The SDK's `identifierAttribute`, `wrapAttribute`, `kindAttribute` and `kindNoteAttribute`, spelled out: the probe
 // imports nothing from the SDK.
@@ -67,7 +68,7 @@ const textOf = (element: Element) =>
     .join('')
 
 /** The break between two lines, quoted: the end of the one and the start of the next. */
-const quote = (before: string, after: string) => `${before.slice(-12)}|${after.slice(0, 12)}`
+const quote = (before: string, after: string) => `${before.slice(-breakContext)}|${after.slice(0, breakContext)}`
 
 /**
  * Lines of one value an SVG drawing wraps itself (marked `data-projections-wrap`, the same key on each line in its
@@ -93,7 +94,7 @@ function svgBreaks(root: Element): WordBreak[] {
       const after = text.trimStart()
       const end = before.at(-1) ?? ''
       if (!end || !after || space.test(end)) return
-      if (breaksWord(end, after.charAt(0), after.charAt(1), before.at(-2))) {
+      if (breaksWord(end, after.charAt(0), after.charAt(1), before.slice(0, -1).at(-1))) {
         found.push({element: describe(holder), text: quote(before, after)})
       }
     })
@@ -109,22 +110,37 @@ function characterBox(range: Range, node: Text, offset: number): DOMRect | undef
   return box.width || box.height ? box : undefined
 }
 
-/** HTML text whose lines break only between words: identifiers, and the items of the kit's `ValueList`. */
-const wrapped = `[${identifierAttribute}], .pk-value-item`
-const valueItem = '.pk-value-item'
+/**
+ * The items of a list, between which a line may break with no space: a kit `ValueList`'s items, its chips (a list of
+ * chips wraps between its pills, `flex-wrap`, so the last letter of one pill and the first of the next are never one
+ * word), and a change's sides (`ValueChange`'s pills, old and new, paperless-ngx trial F-ada7b9547114; a `Replacement`'s
+ * old and new values in text, its arrow a glyph between them). Text holding them is read item by item, never as one
+ * value.
+ */
+const replacementSide = '.pk-replacement > :not(.pk-replacement-now), .pk-replacement-now > :not(.pk-change-arrow)'
+const listItem = `.pk-value-item, .pk-chip, .pk-change-pill, ${replacementSide}`
+/**
+ * List items read as one value each: a `ValueList` item (one holding a `Replacement` is read side by side instead), one
+ * side of a change holding no list items (a pill, or a side of a `Replacement` in text), and a chip's label
+ * that is data text (`BreakableText`). A chip's label that is structured (a stacked `ValueChange`) isn't, nor a side
+ * of a change holding a list (`alpha`, `beta` stacked): what it holds is read instead, item by item.
+ */
+const valueItem = `.pk-value-item:not(:has(.pk-replacement)), .pk-change-pill:not(:has(.pk-value-item, .pk-chip)), .pk-chip-label:has(> .pk-breakable), :is(${replacementSide}):not(.pk-change-pill, :has(.pk-value-item, .pk-chip))`
+/** HTML text whose lines break only between words: identifiers, and list items read as one value (`valueItem`). */
+const wrapped = `[${identifierAttribute}], ${valueItem}`
 
 /**
- * Whether an element is read as one value: a `ValueList` item not inside another, or an identifier holding no list
- * items inside no other value read as one. An identifier holding items (a field's value marked as code around its
- * list, whose items each start a line of their own when stacked) isn't, but what it holds is: its items one by one,
- * and an identifier beside them.
+ * Whether an element is read as one value: a list item (`valueItem`) not inside another, or an identifier holding no
+ * list items inside no other value read as one. An identifier holding items (a field's value marked as code around its
+ * list, whose items each start a line of their own when stacked, or wrap between its chips) isn't, but what it holds
+ * is: its items one by one, and an identifier beside them.
  */
 function readAlone(element: Element): boolean {
   if (element.matches(valueItem)) return !element.parentElement?.closest(valueItem)
-  if (element.querySelector(valueItem)) return false
+  if (element.querySelector(listItem)) return false
   // Inside a value read as one (an item, or an identifier holding no items), it is read with it.
   for (let around = element.parentElement?.closest(wrapped); around; around = around.parentElement?.closest(wrapped)) {
-    if (around.matches(valueItem) || !around.querySelector(valueItem)) return false
+    if (around.matches(valueItem) || !around.querySelector(listItem)) return false
   }
   return true
 }
@@ -174,7 +190,7 @@ function htmlBreaks(root: Element): WordBreak[] {
  * text marked as an identifier or a kit `ValueList` item, as the browser wraps it. At most 20.
  */
 export function wordBreaks(root: Element = document.body): WordBreak[] {
-  return [...svgBreaks(root), ...htmlBreaks(root), ...loneSeparators(root, textNodes)].slice(0, 20)
+  return [...svgBreaks(root), ...htmlBreaks(root), ...loneSeparators(root, textNodes)].slice(0, listedFindings)
 }
 
 /**
@@ -206,5 +222,5 @@ export function kindLineCuts(root: Element = document.body): KindLineCut[] {
       })
     }
   }
-  return found.slice(0, 20)
+  return found.slice(0, listedFindings)
 }

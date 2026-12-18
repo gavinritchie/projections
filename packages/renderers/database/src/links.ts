@@ -10,7 +10,7 @@ import {
   type SchemaPoint,
 } from './schema.js'
 import type {FrameLink} from './frame.js'
-import {selfLoop, rowPortInset} from './constants.js'
+import {selfLoop, rowPortInset, selfLoopClearance} from './constants.js'
 export {selfLoop, turnRoom} from './constants.js'
 
 /**
@@ -32,14 +32,7 @@ export function linkEnds(
   const fromY = anchorY(source, fromTop, fromHeader)
   const toY = anchorY(target, toTop, toHeader)
   const self = link.dependent === link.principal
-  const sides: FrameLink['sides'] =
-    mode === 'stack'
-      ? ['left', 'left']
-      : self
-        ? ['right', 'right']
-        : target.x + target.width / 2 <= source.x + source.width / 2
-          ? ['left', 'right']
-          : ['right', 'left']
+  const sides: FrameLink['sides'] = sidesOf(source, target, self, mode)
   const edge = (box: SchemaBox, side: 'left' | 'right') => (side === 'left' ? box.x : box.x + box.width)
   const start = {x: edge(source, sides[0]), y: fromY}
   const end = {x: edge(target, sides[1]), y: toY}
@@ -117,34 +110,42 @@ export function linkTracks(links: readonly {key: string; points: readonly Schema
 }
 
 /** Extra width a self-link's loop takes to the right of its card, in columns. */
-export const selfLoopRoom = selfLoop + 4
+export const selfLoopRoom = selfLoop + selfLoopClearance
 
 /*
  * Each stage's own drawing of each link, from its own layout: the sides it
  * leaves and enters, the waypoints where it crosses ranks between, and each
  * S's track in the gap it shares with other links. A frame between two
  * stages that draw a link the same way moves those together with the
- * cards; a link drawn differently (another side, other ranks crossed)
- * fades out on the old drawing and in on the new one, so no frame
- * blends two drawings into one that is valid in neither.
+ * cards. A link on the same sides whose waypoints differ (a card moved, so
+ * it crosses other ranks) morphs between the two (see `link-morph.ts`)
+ * when every frame of the morph stays clear of the cards; otherwise (another
+ * side, or a morph that would cross a card) it fades out on the old drawing
+ * and in on the new one, so no frame blends two drawings into one that is
+ * valid in neither.
  */
 type Sides = FrameLink['sides']
 export interface LinkShape {
+  mode: SchemaLayoutMode
   sides: Sides
   route: SchemaPoint[]
   tracks: number[]
   /** Each end's offset from its row's anchor (see `linkPortOffsets`). */
   ports: {from: number; to: number}
+  /** Where it leaves its dependent and meets its principal in this stage, ports included. */
+  start: SchemaPoint
+  end: SchemaPoint
   signature: string
 }
-const sidesOf = (source: SchemaBox, target: SchemaBox, self: boolean, layoutMode: SchemaLayoutMode): Sides =>
-  layoutMode === 'stack'
-    ? ['left', 'left']
-    : self
-      ? ['right', 'right']
-      : target.x + target.width / 2 <= source.x + source.width / 2
-        ? ['left', 'right']
-        : ['right', 'left']
+/**
+ * Which sides of its two cards a link leaves and enters: in a stack, both left, into the gutter; a self link, both
+ * right, looping out; else the sides that face each other.
+ */
+function sidesOf(source: SchemaBox, target: SchemaBox, self: boolean, layoutMode: SchemaLayoutMode): Sides {
+  if (layoutMode === 'stack') return ['left', 'left']
+  if (self) return ['right', 'right']
+  return target.x + target.width / 2 <= source.x + source.width / 2 ? ['left', 'right'] : ['right', 'left']
+}
 export const sideX = (box: SchemaBox, side: 'left' | 'right') => (side === 'left' ? box.x : box.x + box.width)
 
 /** One stage's links as drawn from its own layout: sides, anchors, start and route. */
@@ -203,10 +204,13 @@ export function stageLinkShapes(models: readonly SchemaModel[], layouts: readonl
       const offsets = ports.get(link.key) ?? {from: 0, to: 0}
       const list = shapes.get(link.key) ?? Array.from({length: layouts.length}, () => undefined)
       list[stage] = {
+        mode: layout.mode,
         sides,
         route,
         tracks: [],
         ports: offsets,
+        start: {x: start.x, y: start.y + offsets.from},
+        end: {x: sideX(target, sides[1]), y: toY + offsets.to},
         signature: `${layout.mode}:${sides.join('/')}:${route.map(point => Math.round(point.x)).join(',')}`,
       }
       shapes.set(link.key, list)

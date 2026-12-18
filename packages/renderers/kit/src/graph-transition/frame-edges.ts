@@ -8,6 +8,7 @@ import {VISIBLE, type Geometry} from './geometry.js'
 import {directRoute, faceToFace, morphRoute, redrawPresence, smoothJoins} from './morph.js'
 import type {Ends, Timing} from './timing.js'
 import {fadeRadius, redrawReach} from '../constants.js'
+import {showsAfter} from '@githubnext/projections-renderer-sdk/crossover'
 
 export function frameEdges(input: {
   geometry: Geometry
@@ -21,7 +22,7 @@ export function frameEdges(input: {
   t: number
 }): TransitionEdge[] {
   const {points, nodes, stages, timing, axis, t} = input
-  const {from, to, mix, redraw} = input.geometry
+  const {from, to, mix, redraw, morphs} = input.geometry
   const opacities = new Map(nodes.map(node => [node.id, node.opacity]))
   const sizes = new Map(nodes.map(node => [node.id, node]))
   // How far a card has moved from where a layout placed it.
@@ -39,20 +40,27 @@ export function frameEdges(input: {
     const held = (layout: GraphLayout) =>
       directRoute(key, layout, layout, 0, source, target, axis) ??
       smoothJoins(followEndpoints(layout.routes.get(key)!, offset(edge.from, layout), offset(edge.to, layout)))
-    if (a && b && redraw?.has(key)) return held(mix < 0.5 ? from : to)
+    // A route a plain morph would take through a card, morphed turn by turn clear of them (`clearMorphs`).
+    const morph = morphs?.get(key)
+    if (morph) return morph(mix)
+    if (a && b && redraw?.has(key)) return held(showsAfter(mix) ? to : from)
     // A route that is one S stays one S between its moving cards.
     const direct = directRoute(key, from, to, mix, source, target, axis)
     if (direct) return direct
     if (a && b) return smoothJoins(morphRoute(a, b, mix))
     // A route only one layout has (a relationship arriving or leaving) moves with its cards.
-    const layout = a ? from : b ? to : stages.find(candidate => candidate.routes.has(key))
+    const layoutOf = () => {
+      if (a) return from
+      return b ? to : stages.find(candidate => candidate.routes.has(key))
+    }
+    const layout = layoutOf()
     if (layout) return held(layout)
     return faceToFace(points.get(edge.from)!, sizes.get(edge.from)!, points.get(edge.to)!, sizes.get(edge.to)!)
   }
   // A redrawn route is drawn only near the course its layout gave it: dragged along with its cards, it fades
   // before it could reach a neighbouring card (routes keep at least `edgeNode` spacing from cards).
   const redrawNearness = (edge: Ends) => {
-    const layout = mix < 0.5 ? from : to
+    const layout = showsAfter(mix) ? to : from
     const distance = (id: string) => {
       const {x, y} = offset(id, layout)
       return Math.hypot(x, y)

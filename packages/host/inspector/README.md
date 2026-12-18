@@ -107,11 +107,11 @@ edge to edge. Resize handles lie in the gutters and show a line on hover.
     extractor can be another projection's or a built-in one (extracting both
     sides again); the comparator the default one with its ordering (by
     dependents or a `data.*` field, inline), another projection's comparator
-    file or any comparator file (`*.comparator.yaml`) in the repository
-    (comparing again in the browser, without extracting); the renderer a
-    built-in renderer or another projection's custom one (rendering again).
-    Renderers that can't present the extractor's schema are listed but disabled
-    with the reason ("Expects `database/v0`; this extractor emits
+    file or any comparator file (`comparator.yaml` or `*.comparator.yaml`) in
+    the repository (comparing again in the browser, without extracting); the
+    renderer a built-in renderer or another projection's custom one (rendering
+    again). Renderers that can't present the extractor's schema are listed but
+    disabled with the reason ("Expects `database/v0`; this extractor emits
     `architecture/v0`"). The definition file stays the source of truth: a
     changed part is marked **changed from definition** with **Reset**, and
     **Save to definition…** shows the definition file's diff and copies its JSON
@@ -163,10 +163,10 @@ stops the running one. Execution authorization is fixed by the runner at
 startup: started with `--trust` (in VS Code, a trusted workspace), the Inspector
 runs the repository's projection code (and an override's) without asking again.
 Without it, a projection whose extractor runs repository code shows the trust
-step as the main view (a custom renderer that differs from the default branch's
-is withheld too; the built-in renderer for its schema draws instead): what would
-run (the extractor's command, in mono) and how to trust it; saved artifacts and
-built-in extractors work without it. Browser payloads cannot grant trust.
+step as the main view (a custom renderer is withheld too; the built-in renderer
+for its schema draws instead): what would run (the extractor's command, in mono)
+and how to trust it; saved artifacts and built-in extractors work without it.
+Browser payloads cannot grant trust.
 
 ### Keyboard
 
@@ -286,7 +286,13 @@ fonts are loaded it sets `<html data-projections-snapshot="ready">`, with
 `data-projections-snapshot-drawn` holding `{"items", "changes"}`, how much the
 picture draws (the largest pane's `drawn` report), when its renderer says; a
 renderer that is missing, stops, reports an error or lacks the requested mode
-sets `"failed"` and `data-projections-snapshot-error` instead.
+sets `"failed"` and `data-projections-snapshot-error` instead. A ready page
+names the theme it drew in (`data-projections-snapshot-theme`); a
+`projections-snapshot-theme` event on its window, its `detail` `light` or
+`dark`, switches it in place (`src/snapshot/theme.ts`), which
+`--theme light,dark` uses to draw the second theme from the first's layout: the
+page cancels the event to say it switches, its renderers get the new theme as an
+environment rather than a new document, and it marks itself ready again in it.
 `projections adopt` reads the drawn size this way to judge whether a change is
 legible enough to bookmark.
 

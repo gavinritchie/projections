@@ -6,11 +6,6 @@
     "events": ["push", "schedule", "workflow_dispatch"],
     "labels": ["ci:full"]
   },
-  "queue": {
-    "description": "The merge queue runs a fast subset on Linux, whatever it merges: each pull request already ran what its change reaches, and main runs everything once it merges. No macOS, Windows or WebKit job, no other browser suite",
-    "events": ["merge_group"],
-    "jobs": ["merge-queue"]
-  },
   "files": [
     {
       "description": "A lockfile: code for the workspaces and crates whose resolved dependencies changed, and everything when the root's own tooling (TypeScript, ESLint, oxfmt) did",
@@ -161,7 +156,7 @@
       "when": "docsOnly"
     },
     "public-product": {
-      "description": "The full check: static checks, types and lint, the Node and Rust suites, generated documentation and the self-projection. Each runner's parts run as parallel jobs (three on Linux, two on macOS), so none is the run's long pole.",
+      "description": "The full check: static checks, types and lint, the Node and Rust suites, generated documentation and the self-projection. Each runner's parts run as parallel jobs (three on Linux, three on macOS, where the Rust suites, CPU-bound on its three cores, run in two nextest slices), so none is the run's long pole.",
       "matrix": [
         {
           "name": "ubuntu-latest, checks",
@@ -197,14 +192,27 @@
           }
         },
         {
-          "name": "macos-latest, Rust",
-          "description": "Rust, the GitHub Action or the CLI's packaging scripts: the build and the Rust suites",
+          "name": "macos-latest, Rust 1/2",
+          "description": "Rust, the GitHub Action or the CLI's packaging scripts: the build and nextest's first slice of the Rust suites, then the doctests, rules coverage, rustfmt and Clippy",
           "when": {
             "if": "os-specific"
           },
           "with": {
             "os": "macos-latest",
-            "part": "rust"
+            "part": "rust",
+            "partition": "slice:1/2"
+          }
+        },
+        {
+          "name": "macos-latest, Rust 2/2",
+          "description": "Rust, the GitHub Action or the CLI's packaging scripts: the build and nextest's second slice of the Rust suites",
+          "when": {
+            "if": "os-specific"
+          },
+          "with": {
+            "os": "macos-latest",
+            "part": "rust",
+            "partition": "slice:2/2"
           }
         },
         {
@@ -227,10 +235,11 @@
       }
     },
     "windows": {
-      "description": "The Rust suites on Windows",
+      "description": "The Rust suites on Windows, in 2 shards: each one nextest slice, the doctests with the first",
       "when": {
         "if": "rust"
-      }
+      },
+      "shards": 2
     },
     "windows-node": {
       "description": "The Node suites and file-system checks on Windows",
@@ -325,52 +334,6 @@
     "actions-lock": {
       "description": "The workflow dependency lockfile verifies upstream: in full runs only",
       "when": "never"
-    },
-    "merge-queue": {
-      "description": "The merge queue's fast subset, as five parallel Linux jobs of about 10 minutes each: the checks, the Node suites, the Rust suites, the Rust lints and the CLI's browser suite",
-      "events": ["merge_group"],
-      "matrix": [
-        {
-          "name": "checks",
-          "description": "The static checks (boundaries, file standards, format, icons, the versions gate, TSDoc and the changelog), the build, types, lint and structural verification, without the self-projection",
-          "when": "always",
-          "with": {
-            "part": "checks"
-          }
-        },
-        {
-          "name": "Node",
-          "description": "The Node suites, the installed CLI proofs and the generated reference docs",
-          "when": "always",
-          "with": {
-            "part": "node"
-          }
-        },
-        {
-          "name": "Rust",
-          "description": "The workspace's Rust build and suites (cargo-nextest and the doctests), without the native tool suites",
-          "when": "always",
-          "with": {
-            "part": "rust-tests"
-          }
-        },
-        {
-          "name": "Rust checks",
-          "description": "The rules comparators' coverage gate, rustfmt and Clippy over the workspace",
-          "when": "always",
-          "with": {
-            "part": "rust-checks"
-          }
-        },
-        {
-          "name": "browser",
-          "description": "The CLI's browser suite in Chromium: the view server, viewer documents, the starter renderer and the Inspector",
-          "when": "always",
-          "with": {
-            "part": "browser"
-          }
-        }
-      ]
     }
   },
   "browser": {
@@ -402,14 +365,14 @@
           ]
         },
         "shards": {
-          "chromium-desktop": 3,
+          "chromium-desktop": 4,
           "webkit-desktop": 4,
-          "chromium-mobile": 2,
+          "chromium-mobile": 3,
           "webkit-mobile": 3,
           "performance": 1
         },
         "macos": {
-          "webkit-desktop": 3
+          "webkit-desktop": 7
         },
         "narrow": {
           "description": "A change to some built-in renderers alone leaves the other renderers' tests out (--grep-invert)",

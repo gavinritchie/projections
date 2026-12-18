@@ -8,9 +8,9 @@ The public API of one library crate, read from rustdoc's JSON output: every item
 reachable from the crate root through public modules and re-exports, with its
 signature and the contract facts the
 [Cargo SemVer reference](https://doc.rust-lang.org/cargo/reference/semver.html)'s
-rules inspect. The
-[`api-compatibility` comparator](../../comparators/api-compatibility) classifies
-changes from them; see
+rules inspect. The built-in
+[`api-compatibility` comparator](../../comparators/api-compatibility), which
+explore proposes it with, classifies changes from them; see
 [API compatibility](../../../docs/models/api-compatibility.md#rust-the-cargo-semver-reference).
 
 ```json
@@ -18,7 +18,7 @@ changes from them; see
   "extractor": "rust-public-api",
   "renderer": "api",
   "inputs": {"toolchain": "nightly-2026-09-17", "package": "throttle"},
-  "comparator": ".github/projections/api-compatibility.comparator.yaml",
+  "comparator": "api-compatibility",
   "execution": {"timeoutMs": 300000, "environment": ["HOME", "RUSTUP_HOME", "CARGO_HOME"]}
 }
 ```
@@ -48,6 +48,50 @@ Evidence names source files from the repository root. Cargo runs rustdoc in the
 workspace root, so its span paths are relative to that, even when `manifestPath`
 is a member's manifest: the extractor reads the root with
 `cargo metadata --no-deps` after documenting the crate.
+
+## Extending
+
+Teams mark API that isn't covered by their compatibility promise in ways rustdoc
+doesn't model: a doc comment that starts with `**Unstable:**`, a `__private`
+module macros need, an experimental type. The built-in shows all of it as API.
+Add the convention as a pass of your own after `declarations`, over the
+[`rust-api`](../rust-api/README.md) library's default composition: `Api::item`
+is the rustdoc item an entity is drawn from (its `docs`, `attrs` and
+`deprecation`), and `Api::retain` drops declarations with everything they
+contain. The extension is a custom extractor: a small Rust program that runs the
+library's `main` with the default composition and your pass. Every other
+declaration is the built-in's, under the same ID:
+
+```rust
+use projections_extractor_rust_api::{PASS_DECLARATIONS, Pass, defaults};
+
+fn main() -> std::process::ExitCode {
+    let stable_only = Pass::new("stable-only", |api| {
+        api.retain(|api, entity| {
+            let docs = entity["id"].as_str().and_then(|id| api.item(id)).and_then(|item| item["docs"].as_str());
+            !docs.is_some_and(|docs| docs.starts_with("**Unstable:**"))
+        });
+        Ok(())
+    });
+    projections_extractor_rust_api::main(defaults().after(PASS_DECLARATIONS, [stable_only]))
+}
+```
+
+```json
+{
+  "id": "api",
+  "extractor": {
+    "command": ["cargo", "run", "--quiet", "--manifest-path", "tools/api/Cargo.toml"],
+    "sources": ["tools/api"]
+  },
+  "renderer": "api",
+  "inputs": {"toolchain": "nightly-2026-09-17"}
+}
+```
+
+The [`rust-api` README](../rust-api/README.md) describes the core (the `Api`,
+its rustdoc JSON and declarations, `item` and `retain`), the passes, and the
+example its extension conformance test runs.
 
 ## Requirements
 
@@ -86,9 +130,19 @@ IDs are public paths: `rust:throttle::Limiter`, methods
 `rust:throttle::Limiter::check`, fields `rust:throttle::Config.rate`, variants
 `rust:throttle::Decision::Allow` and implementations
 `rust:throttle::Limiter: Send`. Types are shown by their item's own name and
-generic arguments, so how the source imports them doesn't matter. Blanket
-implementations, compiler-internal marker traits and `#[doc(hidden)]` items are
-excluded. The extraction declares `metadata.ecosystem: "rust"`.
+generic arguments, so how the source imports them doesn't matter. rustdoc lists
+an implementation under the type that implements it and under each crate type
+among its trait's arguments; the extractor lists it once, under the type that
+implements it (`impl From<Router> for Nested` is only
+`rust:routes::Nested: From<Router>`). One for `&T`, `Box<T>` or `Pin<T>` of a
+crate type, or for a foreign type, is listed under the crate type it names, and
+its ID names the implementing type:
+`rust:throttle::Limiter: From<Limiter> for String`. Blanket implementations (for
+`T`, `&T`, `Box<T>` or `Pin<T>`), compiler-internal marker traits and
+`#[doc(hidden)]` items are excluded. `tests/fixtures/impl-targets` is a crate
+with each of these, which the native test
+`native_rust_public_api_lists_an_implementation_under_the_type_that_implements_it`
+extracts. The extraction declares `metadata.ecosystem: "rust"`.
 
 A glob re-export of another crate (`pub use inner::*`,
 `pub use inner::module::*`), and a named re-export of a crate in the same
@@ -125,6 +179,14 @@ imported `rustdocJson`. `tests/fixtures/glob-reexport` is a facade over a
 builder crate, and `tests/fixtures/named-reexport` a facade before and after its
 `serve` module's items move into a sibling crate it re-exports them from by
 name; the native tests below extract both.
+
+`src/lib.rs` is the descriptor and the [`rust-api`](../rust-api/README.md)
+library's default composition (`rustdoc`, then `declarations`), whose modules
+(`cargo`, `model`) are the parts above. `tests/output.rs` pins the extraction,
+or the failure, for every fixture and input, byte for byte, in
+`tests/fixtures/goldens`, without a nightly toolchain: a simulated Cargo writes
+the rustdoc JSON nightly-2026-09-17 wrote for the fixtures' crates
+(`tests/fixtures/rustdoc`).
 
 `tests/fixtures/compatibility` holds a before and after crate whose every change
 the native test classifies:

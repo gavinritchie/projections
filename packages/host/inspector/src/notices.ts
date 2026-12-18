@@ -1,13 +1,12 @@
 import {extractionPresence, presenceChange, type ExtractionDocument} from '@githubnext/projections-schemas'
+import type {NoticeMemory} from '@githubnext/projections-host'
+import {noticeNamed, shortCommit} from './constants.js'
 
 /**
  * Notices for declared inputs a revision lacks (an extraction's `missingInputs`), worded exactly as the CLI words them
  * (`artifact::missing_input_notices`), so a comparison computed here and one the CLI saved say the same thing once.
  * `packages/schemas/fixtures/missing-input-notices.json` holds both to it.
  */
-
-/** At most this many missing inputs are named in a notice. */
-const maxNamed = 5
 
 /** `text` as an inline code span of protocol prose. */
 function code(text: string): string {
@@ -17,7 +16,7 @@ function code(text: string): string {
 /** How notices name an extraction's revision: `the working tree`, or the commit's first eight hex digits as code. */
 export function revisionName(document: ExtractionDocument): string {
   const revision = document.provenance.revision
-  return revision.kind === 'working-tree' ? 'the working tree' : code(revision.commit.slice(0, 8))
+  return revision.kind === 'working-tree' ? 'the working tree' : code(revision.commit.slice(0, shortCommit))
 }
 
 /** The declared inputs an extraction records as missing at its revision. */
@@ -27,7 +26,7 @@ export function missingInputs(document: ExtractionDocument | undefined): string[
 
 /** Missing inputs of one kind, as a notice names them: paths, which don't exist, or patterns (`src/*.ts`), which match no files. */
 interface Missing {
-  /** `a`, `a` and `b`, or `a`, `b` and `c`, and how many more past {@link maxNamed}, as code spans. */
+  /** `a`, `a` and `b`, or `a`, `b` and `c`, and how many more past {@link noticeNamed}, as code spans. */
   named: string
   one: boolean
   pattern: boolean
@@ -72,8 +71,8 @@ function missing(inputs: readonly string[]): Missing[] {
   return [false, true].flatMap(pattern => {
     const group = inputs.filter(input => isPattern(input) === pattern)
     if (!group.length) return []
-    const names = group.slice(0, maxNamed).map(code)
-    if (group.length > maxNamed) names.push(`${group.length - maxNamed} more`)
+    const names = group.slice(0, noticeNamed).map(code)
+    if (group.length > noticeNamed) names.push(`${group.length - noticeNamed} more`)
     const named = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '')
     return [{named, one: group.length === 1, pattern}]
   })
@@ -176,4 +175,31 @@ export function failureMessage(message: string): string {
   // Nothing after the prefix: the process said nothing, so say which one by its name.
   const program = /^(?:[A-Za-z]:)?[\\/](?:\S*[\\/])?([^\\/\s]+)\s+(exited with [^:]+: [^:]+)(?::\s+|$)/u.exec(message)
   return program ? `${program[1]} ${program[2]}` : message.trim()
+}
+
+/**
+ * How the CLI's notice for a comparison of two saved extractions opens (`compare --before-extraction FILE
+ * --after-extraction FILE`, `compare_saved` in packages/cli/src/commands/show.rs): it names the file and revision of
+ * each side, and the document keeps it.
+ */
+const savedSidesNotice = 'Compared saved extractions: '
+
+/**
+ * The view's notices, as bands above the stage and as notices About this projection keeps (`aboutNotices`): on a
+ * surface that already names the revisions it compares (`InspectorHost.revisionsNamed`, a pull request's page), the
+ * CLI's notice naming the saved sides says what the surface says, so it is About this projection's, not a band.
+ */
+export function noticesAbout(notices: readonly string[], revisionsNamed: boolean): {notices: string[]; aboutNotices?: string[]} {
+  if (!revisionsNamed) return {notices: [...notices]}
+  const about = notices.filter(notice => notice.startsWith(savedSidesNotice))
+  return {notices: notices.filter(notice => !about.includes(notice)), ...(about.length ? {aboutNotices: about} : {})}
+}
+
+/**
+ * Where the view of a shown document remembers the notices dismissed from it (`ProjectionViewProps.noticeMemory`):
+ * under its repository and its own projection's ID, as `storage` says. A view whose repository is unknown (a saved
+ * document opened without a runner) remembers them only while the page is open, so it shares nothing with another.
+ */
+export function noticeMemoryOf(repository: string, projection: string, storage: 'local' | 'page'): NoticeMemory {
+  return {key: `inspector:${repository}:${projection}`, storage: repository ? storage : 'page'}
 }

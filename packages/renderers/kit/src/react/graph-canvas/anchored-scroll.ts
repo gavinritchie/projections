@@ -4,6 +4,8 @@ import type {GraphFrame, GraphTransition} from '../../graph-transition.js'
 import type {Point} from '../../edge-arrows.js'
 import type {Bounds} from './framing.js'
 import {corner, type ViewChange} from './moving-view.js'
+import {pixelTolerance} from '../../constants.js'
+import {anchorPasses} from '../../constants/react.js'
 
 /** Where a drawing's layout origin (its bounds' top left) is, in CSS px from the top left of its scroll container's view. */
 function drawingOrigin(element: HTMLElement, svg: SVGSVGElement): Point {
@@ -93,7 +95,7 @@ export function useAnchoredScroll(
     const at = corner(now)
     // Until it is there: room added on one side of a drawing narrower than its view, which is centred in it, moves the
     // drawing only half as far.
-    for (let pass = 0; pass < 12; pass++) {
+    for (let pass = 0; pass < anchorPasses; pass++) {
       const drawn = drawingOrigin(element, svg)
       const style = getComputedStyle(svg)
       const axis = (offset: number, max: number, before: 'paddingLeft' | 'paddingTop', after: 'paddingRight' | 'paddingBottom') => {
@@ -120,7 +122,7 @@ export function useAnchoredScroll(
         Math.abs(settled.x + (at.x - bounds.minX) * scale - wanted.x),
         Math.abs(settled.y + (at.y - bounds.minY) * scale - wanted.y),
       )
-      if (error < 0.5) break
+      if (error < pixelTolerance) break
     }
     keep()
     record()

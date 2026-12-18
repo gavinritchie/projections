@@ -103,17 +103,17 @@ projections validate /tmp/services.extraction.json
   extractions failed and the first reason, exiting nonzero if all failed.
   Projections that run repository code are skipped unless `--trust` is passed.
 - `adopt ID...` writes definitions for the chosen explore candidates into
-  `.github/projections/ID.json` (or `.projections/` if the repository uses it,
-  never overwriting an existing file) and adds the `--bookmarks N` (default 3)
-  changes where each moved the most to `.projections-bookmarks.json`. It finds
-  them by sweeping `--last N` changes (spread across `--since` when given),
-  defaulting to each one's latest finished sweep's, or the last 20, and writes
-  the sweep's progress to standard error as `explore --sweep` does. It reuses
-  the latest `explore --sweep` results for each pure projection (one whose
-  extractions depend only on the repository's files) whose definition digest,
-  change (the commits before and after) and CLI version still match, sweeping
-  only the rest (environmental and observed projections are always swept), and
-  notes what it reused on standard error and in `--json` output's `notes`. Each
+  `.github/projections/ID/projection.json` (or `.projections/` if in use, never
+  overwriting an existing file) and adds the `--bookmarks N` (default 3) changes
+  where each moved the most to `.projections-bookmarks.json`. It finds them by
+  sweeping `--last N` changes (spread across `--since` when given), defaulting
+  to each one's latest finished sweep's, or the last 20, and writes the sweep's
+  progress to standard error as `explore --sweep` does. It reuses the latest
+  `explore --sweep` results for each pure projection (one whose extractions
+  depend only on the repository's files) whose definition digest, change (the
+  commits before and after) and CLI version still match, sweeping only the rest
+  (environmental and observed projections are always swept), and notes what it
+  reused on standard error and in `--json` output's `notes`. Each
   `explore --sweep` keeps its results (each cell's status and counts, never the
   extractions; failed cells aren't kept, so they are retried) in the per-user
   cache as `sweeps/<repository>.results.json`, replacing those of the
@@ -141,8 +141,8 @@ projections validate /tmp/services.extraction.json
   existing command instead, `--renderer NAME` to pick a built-in renderer,
   `--renderer custom` to scaffold a renderer package (TypeScript, Vite, React,
   the renderer SDK, and kit) in `ID/renderer/`, or `--comparator custom` to
-  scaffold a starter comparator file (`ID/ID.comparator.yaml`) and its tests.
-  For an existing projection, only the requested parts are added and only their
+  scaffold a starter comparator file, `ID/comparator.yaml`, and its tests. For
+  an existing projection, only the requested parts are added and only their
   definition fields are updated. Calling it without `ID` writes only the skill.
   It never overwrites existing projection files and never runs code. Because
   `@githubnext/projections-sdk` isn't published to npm yet, custom renderers
@@ -151,6 +151,7 @@ projections validate /tmp/services.extraction.json
   `DIR` (for instance, one built from a Git submodule) and a development build
   from a clone from its `dist/dogfood/`, by a relative `file:` path (a tarball
   outside the repository is copied into the package's `vendor/` first).
+- `migrate` moves flat-layout projections into folders (`--dry-run` previews).
 - `check [-p ID]...` verifies projections end to end (all projections defined in
   the working tree by default). It confirms that the definition is valid, the
   working tree extracts cleanly, and a rerun produces the same extraction up to
@@ -172,8 +173,8 @@ projections validate /tmp/services.extraction.json
   declared volatile, since they mark items modified unnecessarily). Finally, it
   compares `HEAD` against the working tree using the working tree's definition,
   runs any comparator tests beside a custom comparator file
-  (`*.comparator.test.yaml`, with `--update` to rewrite snapshots and
-  `--coverage` to report exercised functions, expressions, and branches—see
+  (`comparator.test.yaml`, with `--update` to rewrite snapshots and `--coverage`
+  to report exercised functions, expressions, and branches—see
   [Comparator tests](stdio-backend.md#comparator-tests)), checks that a custom
   renderer's bundle is built and newer than its sources, and runs the standard
   renderer checks in a headless browser against the working tree, the comparison
@@ -181,17 +182,17 @@ projections validate /tmp/services.extraction.json
   package's `scenarios.json`. Each check reports `pass`, `fail`, `warn`, or
   `skip` in plain words, and the command exits nonzero if any check fails. Pass
   `--png FILE` to also render the single projection's working tree (failing only
-  that step if the file already exists), `--from FILE` to check raw extractor
-  output for that projection without extracting or comparing, `--no-render` to
-  skip the browser checks, `--parity REV` to compare a local extraction against
-  CI's (see [CI artifacts](caches.md#ci-artifacts-as-a-source)), or `--json` to
-  print the `projections.check` document.
+  that step if the file already exists), `--from FILE` to check a saved or raw
+  extraction for that projection without extracting or comparing, `--no-render`
+  to skip the browser checks, `--parity REV` to compare a local extraction
+  against CI's (see [CI artifacts](caches.md#ci-artifacts-as-a-source)), or
+  `--json` to print the `projections.check` document.
 - `doctor [-p ID]...` inspects what this checkout needs to run its projections:
-  the Git checkout and commits, definition validity, the environment (what is
-  declared, what the working tree has prepared, stale steps, and missing tools),
-  the active workspace strategy and why it was chosen, each extractor's program
-  and files, variables that locate its toolchain (such as `RUSTUP_HOME` or
-  `JAVA_HOME`) that are set in your shell but not granted in
+  the Git checkout, commits and clone, definition validity, the environment
+  (what is declared, what the working tree has prepared, stale steps, and
+  missing tools), the active workspace strategy and why it was chosen, each
+  extractor's program and files, variables that locate its toolchain (such as
+  `RUSTUP_HOME` or `JAVA_HOME`) that are set in your shell but not granted in
   `execution.environment`, custom renderer bundles (and running dev servers),
   comparator files, tracked paths this platform can't write to disk (naming each
   one; see [Execution](execution.md)), the agent skill, and an available browser
@@ -206,18 +207,17 @@ projections validate /tmp/services.extraction.json
   `--trust` and supports `--json` for the `projections.prepare` document. See
   [Environments and workspaces](environments.md#environments-and-workspaces).
 - `workspace list` and `workspace clean` inspect the workspaces Projections
-  keeps for toolchain extractions of other commits and delete any that aren't in
-  use.
+  keeps for toolchain extractions of other commits and delete unused ones.
 - `show [REVISION]` runs a projection's extractor on a single revision (the
   working tree by default) and prints the result. Specify the projection with
   `-p ID` (optional if the revision defines only one) or use `--all` to show
   every defined projection. A revision without it uses the working tree's
   definition, with a note; `--definition-revision REV` applies another's. With
   `--from FILE`, `show` renders a saved extraction or comparison without running
-  an extractor; combined with `-p ID`, `FILE` is treated as raw extractor stdout
-  (even hand-written), which the working tree's definition normalizes, digests,
-  and validates. Pass `--png FILE` to also render an image (see
-  [Images](#images)).
+  an extractor; combined with `-p ID` (which a saved document must be of),
+  `FILE` may also be raw extractor stdout (even hand-written), which the working
+  tree's definition normalizes, digests, and validates. Pass `--png FILE` to
+  also render an image (see [Images](#images)).
 - `compare <BASE>[..<HEAD>]` extracts both revisions using one definition, runs
   the comparator, and prints the comparison. Passing a single revision compares
   it with the working tree; `<BASE>...<HEAD>` starts at their merge base; an
@@ -294,11 +294,11 @@ of reusing stored ones). `serve --stdio` and `mcp` accept the same options.
 ## Errors
 
 When a command fails, it writes an error message and next steps to stderr and
-exits with status 1 (or 2 for an invalid command line). Extractor failures
-include the exit status and stderr; invalid extractions list every issue with
-its error code and JSON pointer. When `--json` or `--output` is set, failures
-also print a `projections.error` document to stdout so scripts and agents can
-handle them programmatically:
+exits with status 1, or 2 for an invalid command line or input file (`--from`:
+`INVALID_INPUT`). Extractor failures include the exit status and stderr; invalid
+extractions list every issue with its error code and JSON pointer. When `--json`
+or `--output` is set, failures also print a `projections.error` document to
+stdout so scripts and agents can handle them programmatically:
 
 ```json
 {
@@ -389,19 +389,20 @@ renderer's content at the top, followed by its legend and summary bar separated
 by hairlines. The area outside the rounded corners is transparent with a pixel
 of breathing room around the card, so it blends cleanly onto any background,
 including GitHub's light and dark READMEs. Card surfaces, borders, and rules
-follow `--theme`; for a README, render one image per theme and switch between
-them using `<picture>` and `prefers-color-scheme`.
+follow `--theme`; for a README, draw both with `--theme light,dark` and switch
+between them using `<picture>` and `prefers-color-scheme`.
 
 <!-- prettier-ignore -->
 | Option | Default | Meaning |
 |---|---|---|
-| `--png FILE` | | Path of the PNG to create. Never overwrites an existing file. All other image options require this or `--frames`. |
-| `--frames DIR` | | Comparisons only (instead of `--png`): captures the animated playback as the viewer loops it back and forth at 1× speed, writing PNG frames into the new directory `DIR` (see animations below). |
-| `--fps N` | `12` | Used with `--frames`: sampling rate from 1–60 frames per second. |
-| `--theme light\|dark` | `light` | Host theme passed to the renderer. |
-| `--frame card\|none` | `card` | `card` wraps the renderer's content, legend, and summary bar in a rounded card with transparent corners, shrinking vertically to hug the content up to `--height` (`--frames` keeps every frame at the full viewport size). `none` outputs the renderer's content edge to edge and opaque for embedding in your own frame. |
+| `--png FILE` | | Path of the PNG to create. Never overwrites an existing file. All other image options require this, `--apng` or `--frames`. |
+| `--apng FILE` | | Comparisons only (instead of `--png`): captures the animated playback as the viewer loops it back and forth at 1× speed and writes it to the new animated PNG `FILE`, which loops forever (see animations below). |
+| `--frames DIR` | | Comparisons only (instead of `--png`, and together with `--apng` if you like): captures the same playback as PNG frames in the new directory `DIR`, for other formats or your own encoder (see animations below). |
+| `--fps N` | `12` | Used with `--apng` and `--frames`: sampling rate from 1–60 frames per second. |
+| `--theme light\|dark` | `light` | Host theme passed to the renderer. `light,dark` draws both, each at `FILE`'s name with the theme before its extension (`files.light.png`, `files.dark.png`): laid out and sized once, the second is the first redrawn in its theme, the same size, rather than drawn from scratch. |
+| `--frame card\|none` | `card` | `card` wraps the renderer's content, legend, and summary bar in a rounded card with transparent corners. `none` outputs the renderer's content edge to edge and opaque for embedding in your own frame. Either way the image is sized as below. |
 | `--matte COLOR` | | Card frame only: fills outside the rounded corners with `#rgb` or `#rrggbb` instead of transparency, for image formats without alpha (see animations below). |
-| `--width N`, `--height N` | fitted, `800` | Viewport dimensions in CSS pixels (64–4096). Without `--width`, a card fits content that 1280 would cut off (see below). A given `--width` is kept, with a warning if it cuts the content off. The card hugs the content's height: without `--height` it grows to fit (up to 4096 CSS pixels), with a note or warning if it still doesn't; `--height` caps it. |
+| `--width N`, `--height N`, `--max-width N`, `--max-height N` | the content's | The image's exact width and height, or the most they are, in CSS pixels (64–4096), including the card's border; one per axis. Content smaller than an exact size sits where its renderer puts it (graphs centred, tables at the top); larger content is scaled down to fit (see sizing below). |
 | `--scale N` | `1` | Device pixels per CSS pixel (0.5–4); use `2` for high-density displays. |
 | `--mode animated\|side-by-side\|diff` | the renderer's default | Comparisons only. Without `--mode`, it defaults to the mode the Inspector opens in: the renderer's diff if it supports one, otherwise side by side. Choosing an unsupported mode fails and lists the available modes. |
 | `--progress 0..1` | `1` | Animated comparisons only (implies `--mode animated`): transition progress, from 0 (base) to 1 (head). |
@@ -409,45 +410,45 @@ them using `<picture>` and `prefers-color-scheme`.
 | `--browser PATH` | | Path to the browser executable (see below). |
 | `--timeout SECONDS` | `60`, plus a second for every five entities (at most 600) | Maximum time the renderer has to finish painting. |
 
-**Wide content.** Without `--width`, a card image is 1280 pixels wide unless the
-renderer would cut its content off at that width. Then the image is drawn again
-as wide as the content at its own size, up to 4000 CSS pixels (and 8192 device
-pixels), and wider content is scaled down to fit rather than cut off, however
-wide it is. Below 60% of its size, where body text drops under the 8 pixels a
-renderer ever opens at, a warning names the projection and suggests `--entity`
-or `--focus` to narrow the view. `--frames` keeps 1280.
+**Sizing.** Like CSS, `--width` and `--height` set the size and `--max-width`
+and `--max-height` cap it; unlike a web page, an image you don't size hugs its
+content (up to 4000 × 4096 CSS and 8192 device pixels), and content too big for
+its box is scaled down, with a warning below 60%, rather than overflowing. Sizes
+are the card's border box; `--scale` is the device pixel ratio. Content filling
+any width (tables) gets 1280. The summary bar widens it up to 1280, then wraps.
+`--apng` and `--frames` are one size for every frame; `--entity` keeps 1280×800.
 
 On `show`, `--from FILE` renders a saved extraction or comparison without
 running any extractor; `--definition`, `--trust`, and the container options
 behave as usual. `projections check --png FILE` renders a projection the same
-way, at a fixed 1280 × 800.
+way, 1280 pixels wide and at most 800 tall.
 
-**Animations.** Passing `--frames DIR` captures an animated comparison exactly
-as the viewer loops it at 1× speed: forward from base to head, a hold, backward
-to base, and a hold—preserving direction-specific motion, pacing, and per-step
-holds. It writes `000.png`, `001.png`, and so on, alongside `frames.json`
-listing each frame's `file`, `progress`, `direction`, and `durationMs`. Each
-hold is emitted as a single frame with its full duration, starting at the base
-hold so looping the sequence matches the viewer; both endpoints omit change
-highlighting. You can assemble the frames into an animated PNG with ffmpeg—APNG
-preserves full color and alpha transparency so the rounded card sits cleanly on
-any background, and `.png` animations play natively in browsers and on GitHub:
+**Animations.** `--apng FILE` captures an animated comparison exactly as the
+viewer loops it at 1× speed (forward from base to head, a hold, backward, and a
+hold, with direction-specific motion, pacing, and per-step holds) as one looping
+animated PNG: each hold is one frame with its full duration, starting at the
+base hold, and both endpoints omit change highlighting. It keeps full color and
+alpha, so the rounded card sits cleanly on any background, and plays in browsers
+and on GitHub; other viewers show its first frame. Repeated frames join, and
+later frames hold only the region that changed.
 
 ```sh
-projections compare main..HEAD -p files --output change.json
-projections show --from change.json --theme dark --scale 2 --frames frames --fps 12.5
-# Each frame with its duration; ffmpeg's concat format needs the last file listed again to keep its duration.
-node -e 'const {frames} = require("./frames/frames.json")
-for (const f of frames) console.log(`file frames/${f.file}\nduration ${f.durationMs / 1000}`)
-console.log(`file frames/${frames.at(-1).file}`)' > list.txt
-ffmpeg -f concat -i list.txt -vf format=rgba -fps_mode vfr -plays 0 -f apng change-dark.png
+projections compare main..HEAD -p files --theme dark --scale 2 --apng change-dark.png
 ```
 
-Because GIF only supports binary transparency (which causes fringing on rounded
-corners), pass `--matte` matching the target background (for example `#ffffff`,
-or `#0d1117` for GitHub's default dark theme), keep theme and matte paired, and
-encode with a palette:
-`-vf 'split[a][b];[a]palettegen=reserve_transparent=0[p];[b][p]paletteuse=dither=none' -loop 0 change-dark.gif`.
+`--frames DIR` writes the same playback (with `--apng`, from one capture) as
+`000.png`, `001.png`, … and `frames.json` (each frame's `file`, `progress`,
+`direction`, and `durationMs`). ffmpeg is optional, for other formats. GIF's
+binary transparency fringes rounded corners, so give it a `--matte` matching the
+page and theme (`#0d1117` for GitHub's dark theme) and a palette:
+
+```sh
+projections compare main..HEAD -p files --theme dark --matte '#0d1117' --frames frames
+node -e 'const {frames} = require("./frames/frames.json") // the last file again keeps its duration
+for (const f of frames) console.log(`file frames/${f.file}\nduration ${f.durationMs / 1000}`)
+console.log(`file frames/${frames.at(-1).file}`)' > list.txt
+ffmpeg -f concat -i list.txt -vf 'split[a][b];[a]palettegen=reserve_transparent=0[p];[b][p]paletteuse=dither=none' -loop 0 change-dark.gif
+```
 
 `--scale` applies inside the renderer's frame as well, so `--scale 2` produces
 crisp text for high-density displays.
@@ -507,12 +508,12 @@ the shared Engine and renders it through the host stage—legend included—unde
 the Inspector's normal policies: built-in renderers come from the executable and
 run inside `sandbox="allow-scripts"` frames with a strict content security
 policy (no network). Custom renderers are served from their definition revision
-under the same [trust rule](../contracts.md#trust) as the Inspector: a renderer
-that differs from the default branch's requires `--trust` (also accepted with
-`--from` and `--before-extraction`, where it authorizes only the renderer);
-without `--trust`, the CLI falls back to the built-in renderer for that schema
-and notes it on stderr. Custom comparator comparisons are displayed as computed
-once both extractions pass verification.
+under the same [trust rule](../contracts.md#trust) as the Inspector: a custom
+renderer is repository code and requires `--trust` (also accepted with `--from`
+and `--before-extraction`, where it authorizes only the renderer); without
+`--trust`, the CLI falls back to the built-in renderer for that schema and notes
+it on stderr. Custom comparator comparisons are displayed as computed once both
+extractions pass verification.
 
 **Same input, same image.** The snapshot page signals readiness only after every
 pane has acknowledged painting the requested progress (via the renderer's

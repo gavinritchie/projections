@@ -1,33 +1,38 @@
 import * as vscode from 'vscode'
+import {
+  comparatorTestsPath,
+  definitionFile as findDefinition,
+  environmentPath,
+  ruleTestsPaths,
+  rulesPathCandidates,
+  type LayoutReader,
+} from './definition-layout.js'
 import {definitionModel, flattenSources, type DefinitionNode, type ScenariosFile, type SourceItem} from './configuration-model.js'
 import {sourceParts} from './definition.js'
 import {parseScenarios, scenariosFor} from './develop-model.js'
 import type {BundledDocs} from './docs.js'
 import type {QuickPicks} from './pickers.js'
 import type {Sidebar} from './sidebar.js'
+import {filesFound} from './constants.ts'
 
-/** The definition file (in `.github/projections` or `.projections`) that defines a projection. */
-export async function definitionFile(folder: vscode.WorkspaceFolder, id: string): Promise<vscode.Uri | undefined> {
-  for (const directory of ['.github/projections', '.projections']) {
+/** How the workspace's file system reads a folder's project, for `definition-layout.ts`. */
+function workspaceReader(folder: vscode.WorkspaceFolder): LayoutReader {
+  const at = (path: string) => vscode.Uri.joinPath(folder.uri, ...path.split('/'))
+  return {
     // Read the directory itself: file search skips dot-directories and ignored files, which definitions live in.
-    const base = vscode.Uri.joinPath(folder.uri, ...directory.split('/'))
-    const entries = await vscode.workspace.fs.readDirectory(base).then(
-      list => list,
-      () => [] as [string, vscode.FileType][],
-    )
-    const files = entries
-      .filter(([name, type]) => type === vscode.FileType.File && name.endsWith('.json'))
-      .map(([name]) => vscode.Uri.joinPath(base, name))
-    for (const file of files) {
-      try {
-        const value = JSON.parse(new TextDecoder().decode(await vscode.workspace.fs.readFile(file))) as {id?: unknown}
-        if (value.id === id) return file
-      } catch {
-        // Not this one.
-      }
-    }
+    list: path =>
+      vscode.workspace.fs.readDirectory(at(path)).then(
+        entries => entries.map(([name, type]) => ({name, directory: (type & vscode.FileType.Directory) !== 0})),
+        () => [],
+      ),
+    read: path => vscode.workspace.fs.readFile(at(path)).then(bytes => new TextDecoder().decode(bytes)),
   }
-  return undefined
+}
+
+/** The definition file (`<id>/projection.json`, or a flat one, in `.github/projections` or `.projections`) that defines a projection. */
+export async function definitionFile(folder: vscode.WorkspaceFolder, id: string): Promise<vscode.Uri | undefined> {
+  const path = await findDefinition(workspaceReader(folder), id)
+  return path === undefined ? undefined : vscode.Uri.joinPath(folder.uri, ...path.split('/'))
 }
 
 /** Whether a workspace file exists. */
@@ -50,7 +55,7 @@ async function rendererScenarios(folder: vscode.WorkspaceFolder, definition: Par
   for (const uri of await vscode.workspace.findFiles(
     new vscode.RelativePattern(folder, '**/scenarios.json'),
     '**/{node_modules,.git,dist}/**',
-    50,
+    filesFound,
   )) {
     const text = await vscode.workspace.fs.readFile(uri).then(
       bytes => new TextDecoder().decode(bytes),
@@ -75,6 +80,26 @@ async function rendererScenarios(folder: vscode.WorkspaceFolder, definition: Par
   return found
 }
 
+/** Go to Source…'s buttons: open in this group, and open documentation in VS Code or on GitHub. */
+interface SourceButtons {
+  here: vscode.QuickInputButton
+  read: vscode.QuickInputButton
+  github: vscode.QuickInputButton
+}
+
+/** An entry's buttons: a file opens in this group; Configure… reads its docs; a built-in's docs open here or on GitHub. */
+function sourceButtons(item: SourceItem, {here, read, github}: SourceButtons): vscode.QuickInputButton[] {
+  if (item.file) return [here]
+  if (item.command) return item.docs ? [read, github] : []
+  return item.docs ? [here, github] : []
+}
+
+/** An entry's codicon: a file's, Configure…'s gear, or a built-in's book. */
+function sourceIcon(item: SourceItem): string {
+  if (item.file) return 'file'
+  return item.command ? 'settings-gear' : 'book'
+}
+
 /** What is behind a projection: the Definition view's model of it, and Go to Source…, which opens its files. */
 export class ProjectionSources {
   /** For tests: the items Go to Source… showed last. */
@@ -93,7 +118,7 @@ export class ProjectionSources {
   /**
    * What is behind a projection, as one model (`definitionModel`): the Definition view shows it and Go to Source…
    * flattens it (`sourceItems`). Its definition file, parts, the comparator's tests, a custom renderer's source entry,
-   * the renderer's scenarios and the environment, those that exist.
+   * the renderer's scenarios, its structural rules and their tests, and the environment, those that exist.
    */
   async nodes(folder: vscode.WorkspaceFolder, id: string): Promise<DefinitionNode[]> {
     const model = this.sidebar.model(folder)
@@ -104,7 +129,7 @@ export class ProjectionSources {
     const at = (path: string) => vscode.Uri.joinPath(folder.uri, ...path.replace(/^\.\//u, '').split('/'))
     const parts = definition ? sourceParts(definition, await this.docs.index()) : []
     const comparator = parts.find(part => part.part === 'comparator')?.file
-    const tests = comparator?.replace(/\.comparator\.(ya?ml)$/u, '.comparator.test.$1')
+    const tests = comparator === undefined ? undefined : comparatorTestsPath(comparator)
     const bundle =
       definition && typeof definition.renderer !== 'string'
         ? definition.renderer.bundle.replace(/^\.\//u, '').replace(/\/+$/u, '')
@@ -129,12 +154,29 @@ export class ProjectionSources {
         break
       }
     }
-    const environment = file ? vscode.Uri.joinPath(file, '..', 'environment.json') : undefined
+    const environmentFile = file ? environmentPath(relative(file)) : undefined
+    const environment = environmentFile === undefined ? undefined : at(environmentFile)
+    let rules: string | undefined
+    for (const candidate of file ? rulesPathCandidates(relative(file)) : []) {
+      if (await exists(at(candidate))) {
+        rules = candidate
+        break
+      }
+    }
+    let ruleTests: string | undefined
+    for (const candidate of rules === undefined ? [] : ruleTestsPaths(rules)) {
+      if (await exists(at(candidate))) {
+        ruleTests = candidate
+        break
+      }
+    }
     return definitionModel({
       ...(file ? {definition: relative(file)} : {}),
       parts,
       ...(tests && tests !== comparator && (await exists(at(tests))) ? {comparatorTests: tests} : {}),
       ...(rendererSource ? {rendererSource} : {}),
+      ...(rules ? {rules} : {}),
+      ...(ruleTests ? {ruleTests} : {}),
       ...(definition ? {scenarios: await rendererScenarios(folder, definition)} : {}),
       ...(environment && (await exists(environment)) ? {environment: relative(environment)} : {}),
     })
@@ -182,9 +224,9 @@ export class ProjectionSources {
     const entries: Entry[] = []
     for (const item of items) {
       if (entries.at(-1)?.item?.group !== item.group) entries.push({label: item.group, kind: vscode.QuickPickItemKind.Separator})
-      const buttons = item.file ? [here] : item.command ? (item.docs ? [read, github] : []) : item.docs ? [here, github] : []
+      const buttons = sourceButtons(item, {here, read, github})
       entries.push({
-        label: `$(${item.file ? 'file' : item.command ? 'settings-gear' : 'book'}) ${item.label}`,
+        label: `$(${sourceIcon(item)}) ${item.label}`,
         ...(item.description ? {description: item.description} : {}),
         ...(buttons.length ? {buttons} : {}),
         item,

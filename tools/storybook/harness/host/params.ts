@@ -3,6 +3,7 @@ import type {Definition, DomainSchema, Extraction, ExtractionDocument} from '@gi
 import {isProjectionTarget, type EvidenceLink, type ExtractionChoice, type TargetAnnotation} from '@githubnext/projections-host'
 import type {ComparisonExplorerProps} from '@githubnext/projections-host/ui'
 import {demonstration, laterRevision} from './fixtures.js'
+import {commitHexLength, sha256HexLength} from '../../src/constants.js'
 
 export const params = new URLSearchParams(location.search)
 
@@ -39,6 +40,19 @@ const defaults = ((): Definition['presentation'] => {
     return undefined
   }
 })()
+
+/** The recipe's placeholder digests: one at the base, another at every later revision. */
+const recipeAtBase = '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809'
+const recipeSince = 'f908e7d6c5b4a392817f6e5d4c3b2a19f908e7d6c5b4a392817f6e5d4c3b2a19'
+
+/**
+ * What produced a revision's extraction besides its definition: nothing configures it, unless `?recipe` gives it an
+ * OpenRewrite recipe that every revision after the base changes, so comparing with the base leads with it.
+ */
+function configurationOf(commit: string): NonNullable<ExtractionDocument['provenance']['configuration']> {
+  if (!params.has('recipe')) return {declared: [], files: []}
+  return {declared: ['rewrite.yml'], files: [{path: 'rewrite.yml', sha256: commit === 'a1' ? recipeAtBase : recipeSince}]}
+}
 
 /** `?longIds` lengthens every ID and label without spaces, to check that narrow screens wrap them. */
 function withLongIds(extraction: Extraction): Extraction {
@@ -86,14 +100,15 @@ export function documents(
     projection: {id: 'checkout', title: 'Checkout evolution', renderer},
     extraction: params.has('longIds') ? withLongIds(extraction) : extraction,
     provenance: {
-      revision: {kind: 'commit', ref: commit, commit: commit.padEnd(40, '0'), dirty: false},
+      revision: {kind: 'commit', ref: commit, commit: commit.padEnd(commitHexLength, '0'), dirty: false},
       extractor: {id: 'synthetic', version: '0'},
       definition: revisionDefinition,
-      definitionDigest: `sha256:${digest.repeat(64)}`,
+      definitionDigest: `sha256:${digest.repeat(sha256HexLength)}`,
+      configuration: configurationOf(commit),
       reproducibility: 'hermetic',
       limitations: ['Synthetic demonstration; no repository extractor was executed.'],
     },
-    digest: '0'.repeat(64),
+    digest: '0'.repeat(sha256HexLength),
   })
   return [
     {key: 'v1', label: 'v1 · base', document: document(data.before, 'a1', 'a')},
@@ -105,8 +120,7 @@ export function documents(
 
 /** `?width=<px>` sizes the view so its toolbar is that wide, for example to check the toolbar's planned layouts. */
 export const toolbarWidth = Number(params.get('width')) || undefined
-/** The explorer's padding on each side (`.demo .ph-explorer`). */
-export const explorerPadding = 16
+export {explorerPadding} from '../../src/constants.js'
 
 /** The explorer's initial state and options that the query parameters set (`?mode`, `?view`, `?loop` and so on). */
 export function explorerOptions(): Partial<ComparisonExplorerProps> {
@@ -123,5 +137,7 @@ export function explorerOptions(): Partial<ComparisonExplorerProps> {
     ...(params.get('fill') === 'false' ? {fill: false} : {}),
     // `?utilityArea` floats playback over the stage (and `?caption`, in explorer.tsx, adds a host's caption there).
     ...(params.has('utilityArea') ? {utilityArea: true} : {}),
+    // `?noInfo` leaves About this projection out, and with it dismissing notices.
+    ...(params.has('noInfo') ? {features: {info: false}} : {}),
   }
 }

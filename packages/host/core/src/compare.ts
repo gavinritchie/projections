@@ -1,7 +1,8 @@
 import {
-  customComparator,
+  rulesComparator,
   type DefaultComparatorOptions,
   type Comparison,
+  type ComparisonAttribution,
   type ComparisonReview,
   type Definition,
   type DefinitionPairing,
@@ -9,10 +10,12 @@ import {
   type ExtractionDocument,
   type ProjectionEngine,
 } from '@githubnext/projections-schemas'
+import {hexRadix} from './constants.js'
 
 /**
  * Where the comparator for a projection comes from: the default comparator,
- * or a custom comparator file's bytes, run by the rules interpreter.
+ * or a comparator file's bytes (a custom one's, or a built-in one's the CLI
+ * supplies), run by the rules interpreter.
  */
 export type ComparatorSource = {kind: 'default'} | {kind: 'rules'; id: string; bytes: Uint8Array; digest: string}
 
@@ -30,12 +33,15 @@ export interface RulesRuntime {
 /**
  * A validated comparison, the comparator that produced it (the default comparator's, or a custom comparator file's ID,
  * its path, and the digest of the content that ran) and the engine's review of it (`ProjectionEngine.review`): whether
- * it changed and how many changes are reviewable, which views show rather than counting `comparison.changes`.
+ * it changed and how many changes are reviewable, which views show rather than counting `comparison.changes`. A
+ * comparison of two saved extractions also has their `attribution` (`ProjectionEngine.attribute`): whether what
+ * produced them differs besides the code. Bare extractions have none.
  */
 export interface ComputedComparison {
   comparison: Comparison
   comparator: {id: string; digest: string}
   review: ComparisonReview
+  attribution?: ComparisonAttribution
 }
 
 /**
@@ -77,6 +83,7 @@ const definitionParts: Record<keyof Definition, string> = {
   correspondence: 'declared correspondence',
   execution: 'execution settings',
   relevance: 'relevance hints',
+  configuration: 'configuration files',
   tokens: 'token estimator',
   presentation: 'presentation defaults',
 }
@@ -95,7 +102,7 @@ export function explainDefinitionMismatch(pairing: Exclude<DefinitionPairing, {p
 /** Lowercase hex SHA-256 of bytes, as `sha256:<hex>`. */
 export async function sha256(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)
-  return `sha256:${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')}`
+  return `sha256:${[...new Uint8Array(digest)].map(byte => byte.toString(hexRadix).padStart(2, '0')).join('')}`
 }
 
 function errorMessage(error: unknown): string {
@@ -138,13 +145,31 @@ export async function computeComparison({
       explainDefinitionMismatch(pairing),
     )
   }
+  const attribution = await engine.attribute(before, after)
+  return {...(await compareDocuments({engine, before, after, comparator, rules})), attribution}
+}
+
+/** `computeComparison` once the pair is comparable: the definition's comparator on the documents' extractions. */
+async function compareDocuments({
+  engine,
+  before,
+  after,
+  comparator,
+  rules,
+}: {
+  engine: ProjectionEngine
+  before: ExtractionDocument
+  after: ExtractionDocument
+  comparator: ComparatorSource
+  rules?: RulesRuntime | undefined
+}): Promise<ComputedComparison> {
   const declared = before.provenance.definition.comparator
-  const custom = customComparator(declared)
+  const custom = rulesComparator(declared)
   if (custom) {
     if (comparator.kind !== 'rules') {
       throw new ComparisonError(
         'comparator-unavailable',
-        `The definition uses the custom comparator ${custom.file}, which is not available here.`,
+        `The definition uses the ${custom.builtin ? 'built-in' : 'custom'} comparator ${custom.id}, which is not available here.`,
       )
     }
     return compareExtractions({
@@ -152,7 +177,7 @@ export async function computeComparison({
       before: before.extraction,
       after: after.extraction,
       rules,
-      comparator: {kind: 'rules', id: custom.file, bytes: comparator.bytes, digest: comparator.digest, options: custom.options ?? {}},
+      comparator: {kind: 'rules', id: custom.id, bytes: comparator.bytes, digest: comparator.digest, options: custom.options ?? {}},
     })
   }
   if (comparator.kind !== 'default') {
@@ -162,7 +187,10 @@ export async function computeComparison({
     engine,
     before: before.extraction,
     after: after.extraction,
-    comparator: {kind: 'default', options: typeof declared === 'object' && !('file' in declared) ? (declared.options ?? {}) : {}},
+    comparator: {
+      kind: 'default',
+      options: typeof declared === 'object' && !('file' in declared) && !('builtin' in declared) ? (declared.options ?? {}) : {},
+    },
   })
 }
 

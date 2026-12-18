@@ -1,0 +1,7 @@
+decomposed:
+  extractors/go-dependencies:
+    library: [packages/extractors/go-modules]
+    entry: [packages/extractors/go-dependencies/src/lib.rs]
+    composition: defaults
+    conformance: packages/extractors/go-modules/tests/extend.rs
+pending: []

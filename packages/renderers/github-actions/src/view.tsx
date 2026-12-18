@@ -26,9 +26,14 @@ import {useCardSizes, useStagePadding, useStageWidth, type Style} from './stage.
 import {direction} from './direction.js'
 import {useGraph} from './graph.js'
 import {useChooser, useLayouts} from './layouts.js'
+import {comparisonSide} from '@githubnext/projections-renderer-sdk/crossover'
+import {centredAcross, openingMargin} from './constants.js'
+import {hiddenNeeds} from './scope.js'
 
 /** What the projection describes, for a revision without it (`AbsentDomain`). */
 export const subjectNoun = 'workflow'
+/** `subjectNoun` as it starts a title: "Workflow not added yet". */
+export const subjectLabel = 'Workflow'
 
 /**
  * A GitHub Actions workflow, left to right as github.com draws a run, or top to bottom where only that fits the stage
@@ -40,14 +45,16 @@ export const subjectNoun = 'workflow'
  */
 export function WorkflowView(props: RendererProps<typeof accepts>) {
   const {model, comparing, diff} = props
-  const side: Side = !comparing ? 'after' : diff ? 'diff' : props.progress < 0.5 ? 'before' : 'after'
+  const side: Side = comparisonSide({comparing, diff, progress: props.progress})
   const graph = useGraph(model, side, comparing)
   // A side of a comparison chooses the way it runs by its diff: both revisions' jobs and needs, as the diff draws them.
   const diffGraph = useGraph(model, comparing && side !== 'diff' ? 'diff' : side, comparing)
   const strength = (row: EntityChange<Entity> | EntityChange<Relationship>) =>
     !comparing || !isChanged(row) ? 0 : props.emphasis(row, row.id)
   const joined = useMemo(() => changedLinkEnds(graph.links, comparing), [graph, comparing])
-  const frame: Frame = {props, side, comparing, strength, joined}
+  const scope = props.scope
+  const hidden = useMemo(() => hiddenNeeds(scope, new Set(model.entities.map(row => row.id)), side), [scope, model, side])
+  const frame: Frame = {props, side, comparing, strength, joined, hiddenNeeds: hidden}
   const canvas = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const sizes = useCardSizes(canvas, graph)
@@ -61,7 +68,9 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
   const orientation = laid ? direction(laid.widths, stageWidth, stagePadding.x, chosenFloor) : 'horizontal'
   const ready = useMemo(() => laid && {layout: laid.layouts[orientation], sizes: laid.sizes, graph: laid.graph}, [laid, orientation])
   usePaintGate(ready !== undefined || !graph.nodes.length)
-  const bounds = ready ? {width: ready.layout.width, height: ready.layout.height} : undefined
+  // One object per layout: a new one every render would make a new padding, and so a new opening, which places the view
+  // there again on any render (a selection), over a view the host has just scrolled.
+  const bounds = useMemo(() => (ready ? {width: ready.layout.width, height: ready.layout.height} : undefined), [ready])
   const padding = useCoveredPadding(scroller, bounds, stagePadding)
   // Zoomed in, a content-sized stage grows to the drawn scale (see `FitOptions.drawnScale`).
   const [drawnScale, setDrawnScale] = useState(0)
@@ -73,7 +82,7 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
   // changes, where the view holds them all, else on the most of them, changed jobs first (`focusStart`); else of them all.
   const focus = props.focusRequest
   const start = useMemo((): ScrollStart => {
-    if (!ready) return {x: 0.5, y: 0}
+    if (!ready) return {x: centredAcross, y: 0}
     const boxes = [...ready.layout.points].flatMap(([id, point]) => {
       const size = ready.sizes.get(id)
       return size ? [{id, x: point.x - size.width / 2, y: point.y - size.height / 2, ...size}] : []
@@ -95,16 +104,16 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
     const changed = focused.filter(box => named?.has(box.id))
     const align = orientation === 'horizontal' ? 'top-left' : 'centre'
     return focused.length
-      ? focusStart({cards: focused, changed}, area, drawnPadding, 12, align, orientation)
-      : contentStart(boxes, area, drawnPadding, 12, align)
+      ? focusStart({cards: focused, changed}, area, drawnPadding, openingMargin, align, orientation)
+      : contentStart(boxes, area, drawnPadding, openingMargin, align)
   }, [ready, drawnPadding, model, focus, side, orientation])
   const {zoom, scale} = useStageZoom(scroller, props.onAction, fit.scale, {floor, start})
   if (drawnScale !== scale) setDrawnScale(scale)
   if (!graph.nodes.length) {
     // A side without the workflow file says the change adds or removes it: it isn't a workflow without jobs.
-    const shown = comparing ? (side === 'diff' ? undefined : side) : undefined
+    const shown = comparing && side !== 'diff' ? side : undefined
     if (side !== 'diff' && sideAbsent(props.presence, shown)) {
-      return <AbsentDomain presence={props.presence} side={shown} noun={subjectNoun} />
+      return <AbsentDomain presence={props.presence} side={shown} noun={subjectNoun} label={subjectLabel} />
     }
     return <EmptyDomain title="No jobs">This revision of the workflow declares no jobs.</EmptyDomain>
   }

@@ -21,10 +21,10 @@ import {ProjectionTab} from './panels/projection-tab.js'
 import {chooseFolder, folderFrom, pickPullRequest, QuickPicks} from './pickers.js'
 import {ProjectionSources} from './projection-sources.js'
 import {relativePath} from './protocol.js'
-import {branchPullRequest} from './pulls.js'
-import {resolveCommits} from './refs.js'
+import {pullRequests, resolveCommits} from './cli-facts.js'
 import {RendererBuilds} from './renderer-builds.js'
 import {registerRulesLanguage} from './rules-language.js'
+import {enforceRules, RulesProblems} from './rules-problems.js'
 import type {Services} from './services.js'
 import {Sidebar} from './sidebar.js'
 import {setProjectionIcon} from './sidebar/items.js'
@@ -32,6 +32,7 @@ import {StatusBar} from './status-bar.js'
 import {ProjectionTests} from './testing.js'
 import {ViewingView} from './viewing.js'
 import type {OnboardingArguments} from './writes.js'
+import {repeatOpenMs} from './constants.ts'
 
 export function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel('Projections', {log: true})
@@ -63,7 +64,9 @@ export function activate(context: vscode.ExtensionContext) {
   /** The Viewing view: everything that changes what every projection tab shows. */
   let viewingView: ViewingView | undefined
   let statusBar: StatusBar | undefined
-  // Projections in the Testing view (their checks and comparator tests), from the folder's backend.
+  // Projections' structural rules findings in Problems, from their Rules checks and Enforce Structural Rules.
+  const rulesProblems = new RulesProblems()
+  // Projections in the Testing view (their checks, comparator tests and rule tests), from the folder's backend.
   const tests = new ProjectionTests(
     folder => backends.lease({kind: 'repository', folder}),
     {
@@ -75,7 +78,44 @@ export function activate(context: vscode.ExtensionContext) {
       onDidChange: sidebar.onDidUpdate,
     },
     output,
+    (folder, projection, problems) => rulesProblems.set(folder, projection, problems),
   )
+  /** Enforce Structural Rules: the folder's rules (or one projection's) on its working tree, their findings in Problems. */
+  const enforce = async (folderUri?: vscode.Uri, projection?: string) => {
+    const folder = folderUri ? vscode.workspace.getWorkspaceFolder(folderUri) : await chooseFolder()
+    if (!folder) return undefined
+    const abort = new AbortController()
+    try {
+      const enforced = await vscode.window.withProgress(
+        {location: vscode.ProgressLocation.Notification, title: 'Projections: enforcing structural rules…', cancellable: true},
+        (_progress, token) => {
+          token.onCancellationRequested(() => abort.abort())
+          return services.withBackend(folder, runner => enforceRules(runner, folder, rulesProblems, projection, abort.signal))
+        },
+      )
+      // Cancelled: nothing to say.
+      if (!enforced) return undefined
+      for (const sentence of enforced.sentences) output.info(`Structural rules: ${sentence}`)
+      const said = enforced.sentences.length ? enforced.sentences.join('; ') : 'No projection here has a rules file (rules.yaml).'
+      if (enforced.failed || enforced.warned) {
+        const show = 'Show Problems'
+        const shown = enforced.failed
+          ? vscode.window.showErrorMessage(`Projections: ${said}`, show)
+          : vscode.window.showWarningMessage(`Projections: ${said}`, show)
+        void shown.then(choice => {
+          if (choice === show) void vscode.commands.executeCommand('workbench.actions.view.problems')
+        })
+      } else void vscode.window.showInformationMessage(`Projections: ${said}`)
+      return enforced
+    } catch (error) {
+      // Cancelling aborts the request, which rejects: that's no failure.
+      if (abort.signal.aborted) return undefined
+      const message = error instanceof Error ? error.message : String(error)
+      output.error(message)
+      void vscode.window.showErrorMessage(`Projections: ${message}`)
+      return undefined
+    }
+  }
   /**
    * Opens a projection's tab. Like a file in the Explorer, a single click opens it in the preview (italic) tab and a
    * double click (a second open of the same row right after) keeps it.
@@ -89,7 +129,7 @@ export function activate(context: vscode.ExtensionContext) {
     const title = model.definition(id) ? model.title(id) : (model.invalidFor(id)?.id ?? id)
     const key = `${folder.uri.toString()}#${id}`
     const now = Date.now()
-    const again = lastOpen?.key === key && now - lastOpen.at < 500
+    const again = lastOpen?.key === key && now - lastOpen.at < repeatOpenMs
     lastOpen = {key, at: now}
     await vscode.commands.executeCommand('vscode.openWith', projectionUri(folder, id, title), projectionViewType, {
       preview: options.preview ?? !again,
@@ -129,8 +169,11 @@ export function activate(context: vscode.ExtensionContext) {
   }
   context.subscriptions.push(
     output,
-    // Highlighting, diagnostics, hovers and completions in comparator files (*.comparator.yaml), from the shipped rules interpreter.
+    // Highlighting, diagnostics, hovers and completions in comparator files (comparator.yaml, *.comparator.yaml), from the
+    // shipped rules interpreter.
     registerRulesLanguage(context, output),
+    rulesProblems,
+    vscode.commands.registerCommand('projections.enforceRules', enforce),
     tests,
     sidebar,
     tabsChanged,
@@ -148,15 +191,22 @@ export function activate(context: vscode.ExtensionContext) {
     services.rendererBuilds.onDidChange(() => tabsChanged.fire()),
     (viewingView = new ViewingView(sidebar, {
       request: (folder, request) => services.withBackend(folder, runner => runner.request(request)),
-      resolveCommits,
-      pullRequest: (folder, branch) => branchPullRequest(folder.uri.fsPath, branch),
+      resolveCommits: (folder, pair) => services.withBackend(folder, runner => resolveCommits(runner, pair)),
+      // The CLI lists the open pull requests (asking the GitHub CLI) and names the current branch's.
+      pullRequest: folder =>
+        services
+          .withBackend(folder, runner => pullRequests(runner))
+          .then(
+            listed => listed.branch ?? undefined,
+            () => undefined,
+          ),
     })),
     // Pull request… in the Viewing view: its sub-pick, then the repository's choice.
     vscode.commands.registerCommand('projections.choosePullRequest', async (argument?: unknown) => {
       const folder = await folderFrom(argument)
       if (!folder) return
       const choice = await pickPullRequest(sidebar, folder)
-      if (choice) sidebar.model(folder).choose(choice)
+      if (choice) await sidebar.model(folder).choose(choice)
     }),
     (definitionView = new DefinitionView(
       {
@@ -230,6 +280,7 @@ export function activate(context: vscode.ExtensionContext) {
     services,
     sidebar,
     tests,
+    rulesProblems,
     tools,
     newProjection,
     sources,

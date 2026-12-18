@@ -4,7 +4,7 @@
 // `projections compare --trust`. Requires the CLI (`cargo build -p projections-cli`),
 // the built comparator module and the ecosystem's toolchain.
 //
-//   node packages/renderers/api/scripts/fixtures.mjs dotnet typescript rust go
+//   node packages/renderers/api/scripts/fixtures.mjs dotnet typescript rust go graphql
 import {spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -42,6 +42,12 @@ const ecosystems = {
     inputs: {},
     environment: ['HOME', 'GOCACHE', 'GOMODCACHE'],
   },
+  graphql: {
+    source: 'packages/extractors/graphql-schema/tests/fixtures/storefront',
+    extractor: 'graphql-schema',
+    inputs: {paths: ['schema/*.graphql']},
+    environment: [],
+  },
 }
 
 function run(command, args, cwd) {
@@ -59,19 +65,18 @@ for (const name of process.argv.slice(2)) {
     const git = (...args) => run('git', ['-c', 'user.name=Projections', '-c', 'user.email=projections@example.com', ...args], root)
     git('init', '-q')
     writeFileSync(path.join(root, '.gitignore'), 'node_modules/\nbin/\nobj/\ntarget/\n')
-    mkdirSync(path.join(root, '.projections'))
-    mkdirSync(path.join(root, 'tools'))
-    cpSync(comparator, path.join(root, 'tools/api-compatibility.comparator.yaml'))
+    mkdirSync(path.join(root, '.projections/api'), {recursive: true})
+    cpSync(comparator, path.join(root, '.projections/api/comparator.yaml'))
     const definition = {
       id: 'api',
       title: 'Public API',
       extractor: ecosystem.extractor,
       renderer: 'api',
       inputs: ecosystem.inputs,
-      comparator: 'tools/api-compatibility.comparator.yaml',
+      comparator: '.projections/api/comparator.yaml',
       execution: {timeoutMs: 300000, environment: ecosystem.environment},
     }
-    writeFileSync(path.join(root, '.projections/api.json'), `${JSON.stringify(definition, null, 2)}\n`)
+    writeFileSync(path.join(root, '.projections/api/projection.json'), `${JSON.stringify(definition, null, 2)}\n`)
     ecosystem.prepare?.(root)
     for (const side of ['before', 'after']) {
       cpSync(path.join(workspace, ecosystem.source, side), root, {recursive: true})

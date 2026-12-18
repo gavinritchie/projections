@@ -10,8 +10,12 @@ import {rendererMetaContentSecurityPolicy} from '@githubnext/projections-rendere
  * page, `data:` fonts and media, `blob:` workers and media).
  */
 
-/** Opens the renderer document at a URL as a Blob URL (without the fragment), or fails. */
-export type RendererDocumentOpener = (url: URL) => Promise<string>
+/**
+ * Opens the renderer document at a URL as a Blob URL (without the fragment), or as `srcdoc` text for a page whose
+ * policy admits no `blob:` frames (a pull request artifact's preview has `frame-src 'none'`, which doesn't govern
+ * `srcdoc`), or fails.
+ */
+export type RendererDocumentOpener = (url: URL) => Promise<string | {srcdoc: string}>
 
 /**
  * A renderer document as a page opens it itself: the renderer policy first in its head, so it governs everything after
@@ -53,12 +57,30 @@ let opensFirst = false
 /**
  * Sets how renderer frames on this page open a renderer's document themselves when its URL doesn't reach the
  * renderer (see `RendererFrameOptions.documents`); `undefined` stops. Once a frame's renderer has started from such a
- * document, later frames open theirs that way from the start.
+ * document, later frames open theirs that way from the start; `first` starts every frame that way, for a page whose
+ * renderer URLs can never load (an exported page's).
  */
-export function setRendererDocuments(opener: RendererDocumentOpener | undefined): void {
+export function setRendererDocuments(opener: RendererDocumentOpener | undefined, {first = false}: {first?: boolean} = {}): void {
   pageOpener = opener
-  opensFirst = false
+  opensFirst = first
 }
+
+/** Whether a frame on this page may load a renderer's URL itself (`setRendererLoadCheck`). */
+export type RendererLoadCheck = (url: URL) => Promise<boolean>
+
+let pageCheck: RendererLoadCheck | undefined
+
+/**
+ * Sets what renderer frames on this page ask before loading a renderer's URL themselves: a frame sets its `src` only
+ * once `check` allows it, and fails when it doesn't. `undefined` stops. A page whose renderer URLs carry a secret uses
+ * it to load them only from the server it expects.
+ */
+export function setRendererLoadCheck(check: RendererLoadCheck | undefined): void {
+  pageCheck = check
+}
+
+/** The page's renderer load check, if it set one. */
+export const rendererLoadCheck = () => pageCheck
 
 /** The page's opener, and whether frames should use it from the start. */
 export const pageRendererDocuments = () => ({opener: pageOpener, first: opensFirst})

@@ -49,6 +49,8 @@ async function comparisonDocument(before, after) {
   }
 }
 const encode = value => JSON.stringify(value)
+/** A comparison as loading returns it: with the attribution its two sides, saved without a configuration record, have. */
+const unrecorded = saved => ({...saved, attribution: {status: 'unknown', differences: [], unrecorded: ['before', 'after']}})
 const rejects = (value, code) =>
   assert.rejects(loadArtifact(encode(value), {engine}), error => error instanceof ArtifactError && error.diagnostics[0].code === code)
 
@@ -94,6 +96,29 @@ test('unknown fields, version 1 documents, malformed envelopes and invalid extra
   await rejects({format: 'unexpected'}, 'ARTIFACT_FORMAT')
 })
 
+test("a saved revision's ref agrees with its kind, as the CLI requires, in extractions and comparisons alike", async () => {
+  const saved = await document()
+  const commit = saved.provenance.revision.commit
+  const at = revision => ({...saved, provenance: {...saved.provenance, revision: {...saved.provenance.revision, ...revision}}})
+  const workingTree = at({kind: 'working-tree', ref: 'working-tree', dirty: true})
+  assert.deepEqual(await loadArtifact(encode(workingTree), {engine}), workingTree)
+  for (const [revision, pointer] of [
+    [{ref: 'main'}, '/provenance/revision/ref'],
+    [{ref: 'HEAD'}, '/provenance/revision/ref'],
+    [{kind: 'working-tree', ref: commit}, '/provenance/revision/ref'],
+  ]) {
+    await assert.rejects(
+      loadArtifact(encode(at(revision)), {engine}),
+      error =>
+        error instanceof ArtifactError && error.diagnostics[0].code === 'ARTIFACT_PROVENANCE' && error.diagnostics[0].path === pointer,
+    )
+  }
+  await assert.rejects(
+    loadArtifact(encode(await comparisonDocument(saved, at({ref: 'main'}))), {engine}),
+    error => error instanceof ArtifactError && error.diagnostics[0].path === '/after/provenance/revision/ref',
+  )
+})
+
 test('comparison documents rerun the default comparator and reject tampered claims', async () => {
   const before = await document()
   const after = await document({...extraction, entities: [{...extraction.entities[0], label: 'Renamed label'}]})
@@ -101,7 +126,7 @@ test('comparison documents rerun the default comparator and reject tampered clai
   assert.deepEqual(saved.comparison.changes, [
     {id: 'service', collection: 'entities', before: ['service'], after: ['service'], status: 'modified', correspondence: 'exact'},
   ])
-  assert.deepEqual(await loadArtifact(encode(saved), {engine}), saved)
+  assert.deepEqual(await loadArtifact(encode(saved), {engine}), unrecorded(saved))
   const noticed = {...saved, notices: ['The head revision changes the definition of projection services.']}
   assert.deepEqual((await loadArtifact(encode(noticed), {engine})).notices, noticed.notices)
   await rejects({...saved, notices: ['']}, 'ARTIFACT_SCHEMA')
@@ -143,6 +168,23 @@ test('comparison documents rerun the default comparator and reject tampered clai
   )
 })
 
+test("comparisons: 'saved' checks a default comparator's comparison against its extractions, with no comparator", async () => {
+  const before = await document()
+  const after = await document({...extraction, entities: [{...extraction.entities[0], label: 'Renamed label'}]})
+  const saved = await comparisonDocument(before, after)
+  // As a pull request artifact's page has it: an engine that holds no comparator.
+  const noComparator = () => Promise.reject(new Error('no comparator'))
+  const presenting = {...engine, compare: noComparator, defaultComparator: noComparator}
+  const options = {engine: presenting, comparisons: 'saved'}
+  assert.deepEqual(await loadArtifact(encode(saved), options), unrecorded(saved))
+  await assert.rejects(loadArtifact(encode(saved), {engine: presenting}), /no comparator/u)
+  // Its changes still have to be the extractions': none hidden, none invented.
+  await assert.rejects(
+    loadArtifact(encode({...saved, comparison: {...saved.comparison, changes: [], steps: []}}), options),
+    error => error instanceof ArtifactError && error.diagnostics[0].code === 'ARTIFACT_COMPARISON',
+  )
+})
+
 test('comparator options come from the shared definition', async () => {
   const options = {order: {by: 'dependents'}}
   const configured = {...definition, comparator: {options}}
@@ -155,7 +197,7 @@ test('comparator options come from the shared definition', async () => {
     ...(await comparisonDocument(before, after)),
     comparison: await engine.compare(before.extraction, after.extraction, options),
   }
-  assert.deepEqual(await loadArtifact(encode(saved), {engine}), saved)
+  assert.deepEqual(await loadArtifact(encode(saved), {engine}), unrecorded(saved))
   // A comparison by a custom comparator is verified only with its comparator file.
   const custom = {...definition, comparator: 'tools/compare.comparator.yaml'}
   await rejects(
@@ -213,7 +255,7 @@ test('a comparison made by a custom comparator verifies only with its comparator
     ...(await comparisonDocument(before, after)),
     comparator: {id: 'tools/order.comparator.yaml', digest},
   }
-  assert.deepEqual(await loadArtifact(encode(saved), {engine, rules: {bytes: rules, runtime}}), saved)
+  assert.deepEqual(await loadArtifact(encode(saved), {engine, rules: {bytes: rules, runtime}}), unrecorded(saved))
   assert.deepEqual(calls[0].options, {first: 'new'})
   // Without the comparator file it can't be rerun: it is kept as saved, its changes checked against its extractions.
   assert.deepEqual((await loadArtifact(encode(saved), {engine})).comparison, saved.comparison)
@@ -253,4 +295,41 @@ test('a comparison made by a custom comparator verifies only with its comparator
     },
   }
   assert.equal(await code(saved, {bytes: rules, runtime: invalid}), 'ARTIFACT_RULES /comparator')
+})
+
+test("a comparator file applied over the definition's default comparator reruns with that file, else is kept as saved", async () => {
+  const before = await document()
+  const after = await document({...extraction, entities: [...extraction.entities, {id: 'new', kind: 'service', label: 'New'}]})
+  const digest = `sha256:${'e'.repeat(64)}`
+  const rules = new TextEncoder().encode('format: projections.comparator\nversion: 0\n')
+  const runtime = {
+    check: async () => ({digest}),
+    compare: async (bytes, input) => engine.compare(input.before, input.after),
+  }
+  // As `compare --comparator FILE` saves it for a definition that names no comparator file: by the file's name.
+  const saved = {...(await comparisonDocument(before, after)), comparator: {id: 'order.comparator.yaml', digest}}
+  assert.deepEqual(await loadArtifact(encode(saved), {engine, rules: {bytes: rules, runtime}}), unrecorded(saved))
+  assert.deepEqual((await loadArtifact(encode(saved), {engine})).comparison, saved.comparison)
+  await rejects({...saved, comparison: {...saved.comparison, changes: [], steps: []}}, 'ARTIFACT_COMPARISON')
+  await assert.rejects(
+    loadArtifact(encode({...saved, comparator: {id: 'order.comparator.yaml', digest: `sha256:${'0'.repeat(64)}`}}), {
+      engine,
+      rules: {bytes: rules, runtime},
+    }),
+    error => error instanceof ArtifactError && error.diagnostics[0].path === '/comparator/digest',
+  )
+  // Another comparator's ID, which no comparator file has, is still refused.
+  await rejects({...saved, comparator: {...saved.comparator, id: 'other'}}, 'ARTIFACT_COMPARATOR')
+})
+
+test("a saved comparison's attribution is derived again from its extractions, never taken as saved", async () => {
+  const configuration = sha256 => ({configuration: {declared: ['rewrite.yml'], files: [{path: 'rewrite.yml', sha256}]}})
+  const before = await document(extraction, configuration('a'.repeat(64)))
+  const after = await document(extraction, configuration('b'.repeat(64)))
+  const saved = {...(await comparisonDocument(before, after)), attribution: {status: 'same', differences: [], unrecorded: []}}
+  assert.deepEqual((await loadArtifact(encode(saved), {engine})).attribution, {
+    status: 'differs',
+    differences: [{part: 'configuration', changed: ['rewrite.yml'], added: [], removed: []}],
+    unrecorded: [],
+  })
 })

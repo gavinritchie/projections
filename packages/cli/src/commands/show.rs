@@ -1,22 +1,20 @@
-//! `show`, `compare` and `list`: a revision or a change through a projection,
+//! `show` and `compare`: a revision or a change through a projection,
 //! as text, JSON, a PNG or an HTML page (see `image`).
 
 use std::{
-    io::{self, Write},
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::image::{Png, draw, draw_with, ready_to_draw, renderer_revision};
-use super::{Definition, Execution, batch_failed, install_cancellation, install_cancellation_for, output, present, reported, write_sarif};
+use super::image::{Drawn, Png, draw, draw_with, ready_to_draw, renderer_revision};
+use super::{Definition, Execution, batch_failed, install_cancellation, install_cancellation_for, present, write_sarif};
 use crate::{
     artifact, help_text, render,
-    runtime::{DefinitionSource, Runner},
-    workspace,
+    runtime::{self, DefinitionSource, Runner},
 };
 
 #[derive(Args)]
@@ -43,7 +41,7 @@ pub struct Show {
     #[arg(short = 'p', long = "projection", value_name = "ID", conflicts_with = "all")]
     pub projection: Option<String>,
     /// Show every projection the revision defines, keeping each one's failure
-    #[arg(long, conflicts_with_all = ["definition_revision", "image", "html"])]
+    #[arg(long, conflicts_with_all = ["definition_revision", "image", "html", "pr_artifact"])]
     pub all: bool,
     /// Apply the definition and component code from this revision, so extractions of several revisions compare
     #[arg(long, value_name = "REVISION")]
@@ -51,10 +49,10 @@ pub struct Show {
     /// With --all, also write the structural verification of every projection with rules to a new FILE as SARIF 2.1.0, as projections enforce --sarif does
     #[arg(long, value_name = "FILE", requires = "all")]
     pub sarif: Option<PathBuf>,
-    /// Present a saved extraction or comparison document instead of running extractors; with -p, an extractor's raw output, which the working tree's definition of that projection normalizes, digests and validates
+    /// Present a saved extraction or comparison document instead of running extractors; with -p, which it must be of, also an extractor's raw output (or a saved extraction edited by hand), which the working tree's definition of that projection normalizes, digests and validates. A file that is none of these is an input error (exit status 2)
     #[arg(long, value_name = "FILE", conflicts_with_all = ["revision", "all", "definition_revision", "container_image"])]
     pub from: Option<PathBuf>,
-    /// With --from and --png, --frames or --html, a folder laid out as .github/projections that holds the saved document's custom renderer as a built bundle (index.html and renderer.json) [default: the repository's renderer at the document's revision, else in the working tree, else a projections folder beside the document's documents/ folder]
+    /// With --from and --png, --apng, --frames or --html, a folder laid out as .github/projections that holds the saved document's custom renderer as a built bundle (index.html and renderer.json) [default: the repository's renderer at the document's revision, else in the working tree, else a projections folder beside the document's documents/ folder]
     #[arg(long, value_name = "DIR", requires = "from")]
     pub projections: Option<PathBuf>,
     #[command(flatten)]
@@ -79,7 +77,7 @@ pub struct Compare {
     #[arg(short = 'p', long = "projection", value_name = "ID", conflicts_with = "all")]
     pub projection: Option<String>,
     /// Compare every projection either revision defines, keeping each one's failure
-    #[arg(long, conflicts_with_all = ["image", "html"])]
+    #[arg(long, conflicts_with_all = ["image", "html", "pr_artifact"])]
     pub all: bool,
     /// Which revision's projection definition and component code to apply to both revisions [default: base, or the working tree's when neither revision defines the projection]
     #[arg(long, value_enum)]
@@ -87,14 +85,14 @@ pub struct Compare {
     /// Apply this revision's definition and component code to both instead, for example working-tree to try uncommitted projection code on real history
     #[arg(long, value_name = "REVISION", conflicts_with_all = ["definition", "all"])]
     pub definition_revision: Option<String>,
-    /// Compare two saved extractions instead of running extractors. With -p ID, either may also be extractor output (or a saved extraction edited by hand), made a document with the working tree's definition of ID
+    /// Compare two saved extractions instead of running extractors. With -p ID, which they must be of, either may also be extractor output (or a saved extraction edited by hand), made a document with the working tree's definition of ID. A file that is none of these is an input error (exit status 2)
     #[arg(long, value_name = "FILE", requires = "after_extraction",
         conflicts_with_all = ["range", "all", "container_image"])]
     pub before_extraction: Option<PathBuf>,
     /// The saved extraction to compare with --before-extraction
     #[arg(long, value_name = "FILE", requires = "before_extraction")]
     pub after_extraction: Option<PathBuf>,
-    /// The custom comparator file the saved extractions' definition names [default with -p: the working tree's]
+    /// The custom comparator file the saved extractions' definition names [default with -p: the working tree's]; for a definition with the default comparator, a comparator file to apply in its place
     #[arg(long, value_name = "FILE", requires = "before_extraction")]
     pub comparator: Option<PathBuf>,
     #[command(flatten)]
@@ -103,16 +101,6 @@ pub struct Compare {
     pub png: Png,
     #[command(flatten)]
     pub execution: Execution,
-}
-
-#[derive(Args)]
-pub struct List {
-    /// The revision whose definitions to list
-    #[arg(long, default_value = "working-tree")]
-    pub revision: String,
-    /// Print the JSON document instead of text
-    #[arg(long)]
-    pub json: bool,
 }
 
 /// The projection a command applies to: the one named, or the only one defined.
@@ -189,10 +177,11 @@ fn saved_renderer(runner: &Runner, document: &Value, file: &Path, projections: O
 pub async fn show(directory: &Path, args: Show) -> Result<()> {
     ready_to_draw(&args.png, args.from.is_none().then_some(false))?;
     if let Some(file) = &args.from {
-        let document = match &args.projection {
-            Some(id) => Runner::at_checkout(directory.to_path_buf(), false).supplied(id, file)?,
-            None => artifact::read_document(file)?,
-        };
+        let document = Runner::at_checkout(directory.to_path_buf(), false).extraction_input(
+            file,
+            args.projection.as_deref(),
+            runtime::Accepted::PRESENTED,
+        )?;
         let text = |document: &Value| {
             if document["format"] == "projections.comparison" {
                 render::comparison(document, &[])
@@ -269,14 +258,16 @@ async fn present_and_draw(
     png: &Png,
     text: impl FnOnce(&Value) -> String,
     notices: &[String],
-    draw: impl AsyncFnOnce(Value) -> Result<()>,
+    draw: impl AsyncFnOnce(Value) -> Result<Drawn>,
 ) -> Result<()> {
+    // The document is out whatever the image came to; an incomplete one fails the command after it (`Drawn::outcome`).
     if png.draws() && format.json && format.output.is_none() {
-        draw(document.clone()).await?;
-        return present(&document, format, || text(&document), notices);
+        let drawn = draw(document.clone()).await?;
+        present(&document, format, || text(&document), notices)?;
+        return drawn.outcome();
     }
     present(&document, format, || text(&document), notices)?;
-    draw(document).await
+    draw(document).await?.outcome()
 }
 
 pub async fn compare(directory: &Path, args: Compare) -> Result<()> {
@@ -293,7 +284,12 @@ pub async fn compare(directory: &Path, args: Compare) -> Result<()> {
         .into_iter()
         .flatten()
         .collect();
-    let (runner, candidate) = with_candidate(runner, args.projection.as_deref(), &references)?;
+    let offline = args.definition_revision.is_none() && runner.artifact_range(&before, &after);
+    let (runner, candidate) = if offline && runner.repository_root().is_err() {
+        (runner, None)
+    } else {
+        with_candidate(runner, args.projection.as_deref(), &references)?
+    };
     install_cancellation(&runner)?;
     let source = args.definition.map_or(DefinitionSource::Base, DefinitionSource::from);
     if args.all {
@@ -301,9 +297,18 @@ pub async fn compare(directory: &Path, args: Compare) -> Result<()> {
         present(&value, &args.format, || render::batch(&value), &[])?;
         return batch_failed(&value);
     }
+    let named = if offline && args.projection.is_none() {
+        let ids = runner.artifact_ids(&before, &after)?;
+        if ids.len() != 1 {
+            bail!("Choose a projection with -p: the artifacts contain {}", ids.join(", "));
+        }
+        ids.into_iter().next()
+    } else {
+        args.projection
+    };
     let id = projection(
         &runner,
-        args.projection,
+        named,
         match &args.definition_revision {
             Some(revision) => revision,
             None if source == DefinitionSource::Base => &before,
@@ -318,6 +323,7 @@ pub async fn compare(directory: &Path, args: Compare) -> Result<()> {
     if let Some(notice) = candidate {
         compared.notices.insert(0, notice);
         artifact::set_notices(&mut compared.document, &compared.notices);
+        compared.notices = artifact::notices(&compared.document);
     }
     let notices = compared.notices;
     present_and_draw(
@@ -351,8 +357,9 @@ async fn compare_saved(directory: &Path, args: &Compare, before_file: &Path) -> 
     // Nothing is extracted; --trust lets the definition's custom renderer draw the image.
     let runner = Runner::at_checkout(directory.to_path_buf(), args.execution.trust);
     let id = args.projection.as_deref();
-    let before = runner.saved_or_supplied(id, before_file)?;
-    let after = runner.saved_or_supplied(id, args.after_extraction.as_deref().context("Missing after extraction")?)?;
+    let before = runner.extraction_input(before_file, id, runtime::Accepted::EXTRACTION)?;
+    let after_file = args.after_extraction.as_deref().context("Missing after extraction")?;
+    let after = runner.extraction_input(after_file, id, runtime::Accepted::EXTRACTION)?;
     // The comparator file: as given, else (with -p) the one the working tree's definition names.
     let comparator = match (&args.comparator, artifact::custom_comparator(&before["provenance"]["definition"])) {
         (Some(path), _) => Some((
@@ -371,87 +378,36 @@ async fn compare_saved(directory: &Path, args: &Compare, before_file: &Path) -> 
         comparator.as_ref().map(|(bytes, _)| bytes.as_slice()),
         comparator.as_ref().map(|(_, file)| file.as_str()),
     )?;
-    // Each side by its file, not as the working tree or a revision this command never read.
+    // Each side by its file, not as the working tree or a revision this command never read: the text names the files as
+    // given, and the document only their names, as a saved document holds no path of the machine that made it.
     let after_file = args.after_extraction.as_deref().context("Missing after extraction")?;
     let was = render::saved_side(&render::shown_path(before_file), &value["before"]);
     let now = render::saved_side(&render::shown_path(after_file), &value["after"]);
+    let (was_named, now_named) = (
+        render::saved_side(&render::file_name(before_file), &value["before"]),
+        render::saved_side(&render::file_name(after_file), &value["after"]),
+    );
     let mut notices = artifact::notices(&value);
-    notices.insert(0, format!("Compared saved extractions: before is {was}, after is {now}."));
+    // The Inspector knows this notice by its opening (`noticesAbout`, packages/host/inspector/src/notices.ts): a pull
+    // request's page, which names its base and head, keeps it in About this projection.
+    notices.insert(
+        0,
+        format!("Compared saved extractions: before is {was_named}, after is {now_named}."),
+    );
     artifact::set_notices(&mut value, &notices);
+    // Its attribution notices, as `compare <range>` says them beside a JSON document; the rest name the files. A
+    // comparator file applied in place of the definition's default comparator is said too.
+    let overridden: Vec<String> = artifact::override_notice_of(&value).into_iter().collect();
+    let said = artifact::ordered_notices(&value, &overridden, artifact::MAX_NOTICES);
     let cancel = Arc::new(AtomicBool::new(false));
     install_cancellation_for(cancel.clone())?;
     present_and_draw(
         value,
         &args.format,
         &args.png,
-        |value| render::comparison_of(value, &[], Some((&was, &now))),
-        &[],
+        |value| render::comparison_of(value, &overridden, Some((&was, &now))),
+        &said,
         async |value| draw(&args.png, value, &runner, DefinitionSource::Base, cancel).await,
     )
     .await
-}
-
-pub fn list(directory: &Path, args: List) -> Result<()> {
-    let runner = Runner::at_checkout(directory.to_path_buf(), false);
-    install_cancellation(&runner)?;
-    let mut value = runner.list(&args.revision)?;
-    let defaults = args.revision == "working-tree" && !workspace::authored(&runner.repository_root()?);
-    value["defaults"] = json!(defaults);
-    let invalid = value["invalid"].as_array().cloned().unwrap_or_default();
-    // Invalid definition files are listed with their diagnostics, beside the valid ones, and fail the command.
-    let failure = || {
-        format!(
-            "{} definition file{} invalid",
-            invalid.len(),
-            if invalid.len() == 1 { " is" } else { "s are" }
-        )
-    };
-    if args.json {
-        output(&value, None, 32 * 1024 * 1024)?;
-        return reported(invalid.is_empty(), failure);
-    }
-    let empty = value["projections"].as_array().is_none_or(Vec::is_empty) && invalid.is_empty();
-    if defaults && empty {
-        io::stdout().lock().write_all(
-            b"This repository defines no projections yet. Find the built-in ones that apply with projections explore, or make one with projections init <id>.\n",
-        )?;
-        return Ok(());
-    }
-    let mut text = if defaults {
-        "This repository defines no projections yet, so the built-in defaults apply. Make one with projections init <id>.\n".to_owned()
-    } else {
-        String::new()
-    };
-    text.push_str(&format!(
-        "Projections at {}:\n",
-        render::revision(&json!({"provenance": {"revision": value["revision"]}}))
-    ));
-    for projection in value["projections"].as_array().into_iter().flatten() {
-        let renderer = &projection["renderer"];
-        text.push_str(&format!(
-            "  {}: {} (renderer {}){}{}\n",
-            projection["id"].as_str().unwrap_or_default(),
-            projection["title"].as_str().unwrap_or_default(),
-            renderer.as_str().or(renderer["bundle"].as_str()).unwrap_or_default(),
-            if projection["requiresTrust"] == true {
-                "; runs repository code, requires --trust"
-            } else {
-                ""
-            },
-            if projection["rendererRequiresTrust"] == true {
-                "; its custom renderer differs from the default branch's and requires --trust"
-            } else {
-                ""
-            }
-        ));
-    }
-    for failure in &invalid {
-        text.push_str(&format!(
-            "  {}: invalid: {}\n",
-            failure["id"].as_str().unwrap_or("?"),
-            crate::runtime::invalid_summary(failure)
-        ));
-    }
-    io::stdout().lock().write_all(text.as_bytes())?;
-    reported(invalid.is_empty(), failure)
 }

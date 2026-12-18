@@ -14,13 +14,16 @@ import type {Services} from '../services.js'
 import type {Sidebar} from '../sidebar.js'
 import type {StatusBar} from '../status-bar.js'
 import type {ProjectionTests} from '../testing.js'
+import type {RulesProblems} from '../rules-problems.js'
 import type {ViewingView} from '../viewing.js'
+import {nextTickMs} from '../constants.ts'
 
 /** What the extension's API for tests reads: its views, tabs, quick picks and tools, once activation made them. */
 export interface ApiParts {
   services: Services
   sidebar: Sidebar
   tests: ProjectionTests
+  rulesProblems: RulesProblems
   tools: ReturnType<typeof agentTools>
   newProjection: ReturnType<typeof registerNewProjection>
   sources: ProjectionSources
@@ -36,6 +39,7 @@ export function extensionApi({
   services,
   sidebar,
   tests,
+  rulesProblems,
   tools,
   newProjection,
   sources,
@@ -47,6 +51,8 @@ export function extensionApi({
 }: ApiParts) {
   return {
     comparatorTests: tests.api(),
+    /** The structural rules' findings in Problems: each file's, with its line, severity, message and rule. */
+    rulesProblems: () => rulesProblems.problems(),
     agentTools: tools.api,
     /** New Projection…'s input boxes and agent prompt, and the Projections section's selected rows. */
     newProjection: {
@@ -136,7 +142,7 @@ export function extensionApi({
         picks.shown.activeItems = [item]
         // The extension host sends the active item on its next tick: accept once the workbench has it.
         await new Promise(resolve => {
-          setTimeout(resolve, 200)
+          setTimeout(resolve, nextTickMs)
         })
         await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem')
       },

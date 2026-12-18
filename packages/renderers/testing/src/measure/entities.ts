@@ -2,7 +2,7 @@
 import type {ContentTop, EntitySample, EntityText, IdentifierMeasurement} from '../types.js'
 import {canvasContext, visuallyHidden, effectiveOpacity, visible, describe, paintOf, type OpacityCache} from './paint.js'
 import {hiddenWithin, outOfViewStatus} from './in-view.js'
-import {stagePadding} from '../constants.js'
+import {opacityQuoteScale, proportionalReported, quotedWords, roughPxQuoteScale, stagePadding} from '../constants.js'
 
 /** Every visible entity element, as painted. */
 export function entitySamples(root: Element = document.body): EntitySample[] {
@@ -23,11 +23,12 @@ export function entitySamples(root: Element = document.body): EntitySample[] {
       id,
       box: [round(box.left), round(box.top), round(box.width), round(box.height)],
       placed: placedAt(element, box, scrolls),
-      opacity: Math.round(effectiveOpacity(element, opacities) * 100) / 100,
+      opacity: Math.round(effectiveOpacity(element, opacities) * opacityQuoteScale) / opacityQuoteScale,
       ...paintOf(element, opacities),
       status: statusTexts(element, opacities),
       parts: [...new Set([...element.querySelectorAll('[data-entity-id]')].map(part => part.getAttribute('data-entity-id')!))],
       aliases: aliasesOf(element),
+      ...unionFormOf(element),
     })
   }
   return samples
@@ -51,6 +52,12 @@ function scrolledWithin(element: Element | null, cache: ScrollCache): [number, n
 function placedAt(element: Element, box: DOMRect, cache: ScrollCache): [number, number] {
   const [x, y] = scrolledWithin(element.parentElement, cache)
   return [Math.round((box.left + x) * 2) / 2, Math.round((box.top + y) * 2) / 2]
+}
+
+/** Why an element, or the unit around it, is drawn in a form both revisions share (the kit's `unionFormMark`). */
+function unionFormOf(element: Element): {unionForm?: string} {
+  const reason = element.closest('[data-projections-union-form]')?.getAttribute('data-projections-union-form')
+  return reason ? {unionForm: reason} : {}
 }
 
 /** An element's `data-entity-aliases`, the SDK's JSON array of IDs; none when absent or unreadable. */
@@ -120,8 +127,8 @@ export function identifierFonts(root: Element = document.body): IdentifierMeasur
     context.font = `${style.fontStyle} ${style.fontWeight} 40px ${style.fontFamily}`
     const narrow = context.measureText('iiiiiiiiii').width,
       wide = context.measureText('MMMMMMMMMM').width
-    if (Math.abs(narrow - wide) > 1 && proportional.length < 10) {
-      proportional.push(`${describe(element)} "${element.textContent.trim().slice(0, 40)}" is in ${style.fontFamily}`)
+    if (Math.abs(narrow - wide) > 1 && proportional.length < proportionalReported) {
+      proportional.push(`${describe(element)} "${element.textContent.trim().slice(0, quotedWords)}" is in ${style.fontFamily}`)
     }
   }
   if (context && rendering) context.textRendering = rendering
@@ -149,7 +156,7 @@ export function contentTop(root: Element = document.body): ContentTop {
     if (!visible(element) || visuallyHidden(element, getComputedStyle(element))) continue
     const box = element.getBoundingClientRect()
     if (box.height < 1 || box.width < 1) continue
-    if (box.top < best.top) best = {top: Math.round(box.top * 10) / 10, element: describe(element), allowance}
+    if (box.top < best.top) best = {top: Math.round(box.top * roughPxQuoteScale) / roughPxQuoteScale, element: describe(element), allowance}
   }
   return best
 }

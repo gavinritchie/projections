@@ -4,13 +4,10 @@ import type {Spline} from '../splines.js'
 import type {Alignment} from './alignment.js'
 import type {LayoutBlock} from './blocks.js'
 import type {LayoutWrap} from './wraps.js'
-import {cardFooterHeight} from '../constants.js'
+import {cardFooterHeight, cardTextHeight} from '../constants.js'
 export {cardWidth, cardFooterHeight} from '../constants.js'
 
-/** Code-unit order, the same order the Engine uses for IDs. */
-export function compareIds(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0
-}
+export {compareIds} from '@githubnext/projections-renderer-sdk/order'
 /** A relationship to lay out (see `layoutGraph`). One with an endpoint missing from the nodes is left out. */
 export interface LayoutEdge {
   /** Unique among the edges: the key of its route in `GraphLayout.routes`. */
@@ -185,5 +182,5 @@ export interface LayoutNode {
  * (one revision, which has no change status), the status footer under it.
  */
 export function cardHeight(kind: string, footer = true): number {
-  return (kind === 'file' ? 36 : 56) + (footer ? cardFooterHeight : 0)
+  return (kind === 'file' ? cardTextHeight.file : cardTextHeight.other) + (footer ? cardFooterHeight : 0)
 }

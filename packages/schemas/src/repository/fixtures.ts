@@ -59,7 +59,17 @@ export const ConformanceSchema = Closed({
       request: Type.Object(
         {
           version: Type.Literal(0),
-          operation: Type.Enum(['decode', 'normalize', 'canonicalize', 'pair', 'presence', 'vary', 'review', 'validate-comparison']),
+          operation: Type.Enum([
+            'decode',
+            'normalize',
+            'canonicalize',
+            'pair',
+            'presence',
+            'vary',
+            'review',
+            'validate-comparison',
+            'validate-revision',
+          ]),
         },
         {description: "An engine request; the other fields are the operation's."},
       ),
@@ -110,6 +120,55 @@ export const MissingInputNoticesSchema = Closed({
       document: NoticeDocument,
       presence: Type.Enum(['absent', 'present', 'unknown']),
       notice: Type.Union([Text, Type.Null()]),
+    }),
+    {minItems: 1},
+  ),
+})
+
+/**
+ * `packages/schemas/fixtures/no-changes-wording.json`: what a comparison without changes says, from the projection's
+ * title and declared noun (`presentation.noun`), which the renderer SDK (`noChangesWords`) and the CLI
+ * (`render::no_changes_words`) must word alike. Each case expects its `heading`, `detail` and `sentence`.
+ */
+export const NoChangesWordingSchema = Closed({
+  version: Type.Literal(0),
+  description: Text,
+  cases: Type.Array(
+    Closed({
+      id: Id,
+      projection: Closed({title: Text, noun: Type.Optional(published('definition', '#/$defs/projectionNoun'))}),
+      heading: Text,
+      detail: Text,
+      sentence: Text,
+    }),
+    {minItems: 1},
+  ),
+})
+
+const AttributionSide = Type.Object(
+  {provenance: Type.Object({extractor: Type.Object({version: Text})})},
+  {description: "An extraction document, cut to what attribution reads: its provenance's extractor and configuration record."},
+)
+
+/**
+ * `packages/schemas/fixtures/attribution-notices.json`: whether what produced a comparison's two extractions differs
+ * besides the code, which the engine (`attribute`) derives, and which the CLI (`artifact::attribution_notices`) and the
+ * hosts (`attributionNotices` in `@githubnext/projections-host`) must word alike. Each case expects its `attribution`
+ * and the `lead` and `note` it says for `reviewable` changes, `null` for none.
+ */
+export const AttributionNoticesSchema = Closed({
+  version: Type.Literal(0),
+  description: Text,
+  cases: Type.Array(
+    Closed({
+      id: Id,
+      description: Text,
+      before: AttributionSide,
+      after: AttributionSide,
+      reviewable: Type.Integer({minimum: 0}),
+      attribution: published('comparison-document', '#/$defs/attribution'),
+      lead: Type.Union([Text, Type.Null()]),
+      note: Type.Union([Text, Type.Null()]),
     }),
     {minItems: 1},
   ),
@@ -218,7 +277,8 @@ export const TokenEstimatesSchema = Closed({
 })
 
 /**
- * `packages/schemas/fixtures/extractor-helpers.json`: the cases the Python and Node extractor helpers must agree on.
+ * `packages/schemas/fixtures/extractor-helpers.json`: the cases the Python and Node extractor helpers must agree on, and
+ * the Go and Rust extractor SDKs run as far as they apply.
  * Each reads `stdin` (deliberately any JSON, valid requests or not) or `stdinText`, with `files` written to a fresh
  * `repository.root`, then reads `accessors`, calls the request's methods in `checks` (each `[name, argument]`), reports
  * the `warnings` listed, and calls result() with `result` or fail() with `fail` (`[summary, first?]`), and expects
@@ -268,5 +328,42 @@ export const ExtractorHelpersSchema = Closed({
       {unevaluatedProperties: false},
     ),
     {minItems: 1},
+  ),
+})
+
+const Camel = Type.String({pattern: '^[a-z][a-zA-Z0-9]*$'})
+const Language = Type.Enum(['typescript', 'python', 'rust', 'go'])
+const Cell = Type.Union([Type.Array(Type.String({minLength: 1}), {minItems: 1}), Closed({gap: Text})])
+
+/**
+ * `packages/schemas/fixtures/sdk/contract.json`: the extractor SDK contract (src/sdk.ts), the constants, codes, shared
+ * messages and concept names every SDK shares besides the published schemas, which tools/sdkgen generates them from.
+ */
+export const SdkContractSchema = Closed({
+  version: Type.Literal(0),
+  description: Text,
+  languages: Type.Array(Closed({language: Language, title: Text}), {minItems: 1}),
+  constants: Type.Array(
+    Closed({
+      name: Camel,
+      description: Text,
+      value: Type.Union([Type.String({minLength: 1}), Type.Integer({minimum: 0}), Closed({bytes: Type.Integer({minimum: 1})})]),
+    }),
+  ),
+  codes: Type.Array(Closed({code: Type.String({pattern: '^[A-Z][A-Z_]*$'}), description: Text})),
+  messages: Type.Array(
+    Closed({name: Camel, when: Text, template: Text, placeholders: Dictionary(Text, {propertyNames: {pattern: '^[a-zA-Z]+$'}})}),
+  ),
+  concepts: Type.Array(
+    Type.Union([
+      Closed({concept: Text, cells: Closed({typescript: Cell, python: Cell, rust: Cell, go: Cell})}),
+      Closed({
+        concept: Text,
+        constants: Type.Array(Camel, {minItems: 1}),
+        gaps: Type.Optional(
+          Closed({typescript: Type.Optional(Text), python: Type.Optional(Text), rust: Type.Optional(Text), go: Type.Optional(Text)}),
+        ),
+      }),
+    ]),
   ),
 })

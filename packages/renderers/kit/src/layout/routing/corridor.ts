@@ -2,20 +2,29 @@
 import {arrowHeadReach} from '../../arrowhead.js'
 import {routeRadius, routeTail} from '../../routes/s-bend.js'
 import {trackSpacing} from '../../routes/tracks.js'
+import type {Point} from '../../edge-arrows.js'
 import type {Spline} from '../../splines.js'
 import {routeClearance, type RoutingContext, type Segment} from './context.js'
 import {better, corridorAttempt, type Attempt} from './corridor-attempt.js'
+import {
+  tailSpanParts,
+  corridorCandidates,
+  crowdedPairsTried,
+  firstJogRoom,
+  jogShifts,
+  positionTolerance,
+  sharedLaneShifts,
+} from '../../constants.js'
 
 /**
  * Past cards in the way: an S into a clear corridor between them, straight along it, and an S into the port,
  * through the corridor that crosses fewest routes sharing an end with this one, then the shortest.
  */
-export function corridorRoute(ctx: RoutingContext, segment: Segment, own: readonly string[]): Spline | undefined {
+export function corridorRoute(ctx: RoutingContext, segment: Segment, start: Point, own: readonly string[]): Spline | undefined {
   const {along, across, box, depth, breadth, cards, firstGap, previousLayer} = ctx
-  const start = segment.start,
-    end = segment.end!
+  const end = segment.end!
   const finish = along(end) - (segment.lead ? arrowHeadReach : 0)
-  const first = (along(start) + Math.min(routeTail, (finish - along(start)) / 4) + firstGap(segment.from) - arrowHeadReach) / 2
+  const first = (along(start) + Math.min(routeTail, (finish - along(start)) / tailSpanParts) + firstGap(segment.from) - arrowHeadReach) / 2
   const last = (previousLayer(segment.to) + finish) / 2
   if (!Number.isFinite(first) || !Number.isFinite(last) || last - first < 2 * routeRadius) return undefined
   if (first - along(start) < routeRadius || finish - last < routeRadius) return undefined
@@ -32,26 +41,28 @@ export function corridorRoute(ctx: RoutingContext, segment: Segment, own: readon
   const blocked = (value: number) => near.some(id => Math.abs(value - across(box(id))) < breadth(id) / 2 + routeClearance)
   const candidates = [edges[0]! - routeRadius, edges.at(-1)! + routeRadius]
   for (let index = 0; index + 1 < edges.length; index++) candidates.push((edges[index]! + edges[index + 1]!) / 2)
-  const attempt = corridorAttempt(ctx, segment, own, first, last, end)
+  const attempt = corridorAttempt(ctx, segment, own, first, last, start, end)
   let best: Attempt | undefined
   // The four shortest clear corridors.
   // A lane a route drawn differently already takes is shared only a track or two aside, so neither hides the other.
   const shifted = candidates.flatMap(value =>
-    attempt.hides(value, first, last) ? [value, ...[1, -1, 2, -2].map(step => value + step * trackSpacing)] : [value],
+    attempt.hides(value, first, last) ? [value, ...sharedLaneShifts.map(step => value + step * trackSpacing)] : [value],
   )
   const nearest = shifted
     .filter(value => !blocked(value))
     .toSorted((a, b) => Math.abs(a - across(start)) + Math.abs(a - across(end)) - Math.abs(b - across(start)) - Math.abs(b - across(end)))
-    .slice(0, 8)
-  // Shortest first: the first with no crossings, no lane on another's and nothing beside it is the best there is.
+    .slice(0, corridorCandidates)
+  // Shortest first: the first with no crossings, no lane on another's and nothing beside it is the best there is. Once
+  // the polish budget is spent, the best found so far is taken (`RoutingContext.polishing`).
   for (const value of nearest) {
+    if (!ctx.polishing()) break
     const tried = attempt.route(value, first, last, best?.score)
     if (tried && better(tried.score, best?.score)) best = tried
     if (best && !best.crossings && !best.hidden && !best.close) break
   }
   // Turns beside another route's run, or on one drawn differently, move a track or two either way, where they keep the
   // full radius.
-  if (best && (best.close !== 0 || best.hidden !== 0)) best = shiftTurns(ctx, segment, attempt, best, first, last, finish)
+  if (best && (best.close !== 0 || best.hidden !== 0)) best = shiftTurns(ctx, segment, start, attempt, best, first, last, finish)
   return best?.route
 }
 
@@ -59,6 +70,7 @@ export function corridorRoute(ctx: RoutingContext, segment: Segment, own: readon
 function shiftTurns(
   ctx: RoutingContext,
   segment: Segment,
+  start: Point,
   attempt: ReturnType<typeof corridorAttempt>,
   found: Attempt,
   first: number,
@@ -66,17 +78,18 @@ function shiftTurns(
   finish: number,
 ): Attempt {
   const {along, across, firstGap, previousLayer} = ctx
-  const start = segment.start,
-    end = segment.end!
+  const end = segment.end!
   let best = found
-  const shifts = [0, -trackSpacing, trackSpacing, -2 * trackSpacing, 2 * trackSpacing]
+  const shifts = jogShifts.map(step => step * trackSpacing)
   const firstLimit = firstGap(segment.from) - arrowHeadReach - routeRadius
   const firsts = shifts
     .map(shift => first + shift)
-    .filter(value => value - along(start) >= routeRadius + 8 - 0.01 && value <= firstLimit + 0.01)
+    .filter(value => value - along(start) >= routeRadius + firstJogRoom - positionTolerance && value <= firstLimit + positionTolerance)
   const lasts = shifts
     .map(shift => last + shift)
-    .filter(value => finish - value >= routeRadius - 0.01 && value - previousLayer(segment.to) >= routeRadius - 0.01)
+    .filter(
+      value => finish - value >= routeRadius - positionTolerance && value - previousLayer(segment.to) >= routeRadius - positionTolerance,
+    )
   const value = best.value
   // Least crowded first (counted without building a route); the first clear of crossings and runs is taken.
   const pairs = firsts
@@ -88,7 +101,8 @@ function shiftTurns(
       (a, b) => a.close - b.close || Math.abs(a.jog - first) + Math.abs(a.turn - last) - Math.abs(b.jog - first) - Math.abs(b.turn - last),
     )
   // A crossing or a hidden line is worth the whole search; crowding alone, the few least crowded.
-  for (const {jog, turn} of best.crossings || best.hidden ? pairs : pairs.slice(0, 6)) {
+  for (const {jog, turn} of best.crossings || best.hidden ? pairs : pairs.slice(0, crowdedPairsTried)) {
+    if (!ctx.polishing()) break
     const tried = attempt.route(value, jog, turn, best.score)
     if (tried && better(tried.score, best.score)) best = tried
     if (!best.crossings && !best.close && !best.hidden) break

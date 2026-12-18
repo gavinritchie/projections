@@ -15,7 +15,9 @@ KB, never raw documents—alongside the same facts in `structuredContent`.
 
 - `list_projections` lists the projections a revision defines—including each
   one's extractor, renderer, comparator, and whether it runs repository
-  code—plus any invalid definition files and their errors. Runs nothing.
+  code—plus any invalid definition files and their errors. For the working tree,
+  it then names the built-in projections that apply but aren't adopted
+  (`builtIns`). Runs nothing.
 - `compare` runs one projection's comparison between two revisions (defaulting
   to the suggested pair, just like the editor, or the active projection tab in
   VS Code). It returns the steps, each change's label and summary, status
@@ -100,8 +102,8 @@ confirmation on approval.
 
 ````json
 {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "set_part", "arguments": {"projection": "deps", "renderer": "dag"}}}
-{"jsonrpc": "2.0", "id": 5, "result": {"content": [{"type": "text", "text": "Setting the renderer of deps changes .github/projections/deps.json:\n```diff\n  …\n-   \"renderer\": \"graph\",\n+   \"renderer\": \"dag\",\n  …\n```\n\nNothing was written. Show the person this preview; to write it, call set_part again with the same arguments and confirm: \"5d0c4e1b2a39f8e7c6d1\".\n"}],
-  "structuredContent": {"projection": "deps", "path": ".github/projections/deps.json", "changed": true, "written": false, "confirm": "5d0c4e1b2a39f8e7c6d1", "...": "..."}, "isError": false}}
+{"jsonrpc": "2.0", "id": 5, "result": {"content": [{"type": "text", "text": "Setting the renderer of deps changes .github/projections/deps/projection.json:\n```diff\n  …\n-   \"renderer\": \"graph\",\n+   \"renderer\": \"dag\",\n  …\n```\n\nNothing was written. Show the person this preview; to write it, call set_part again with the same arguments and confirm: \"5d0c4e1b2a39f8e7c6d1\".\n"}],
+  "structuredContent": {"projection": "deps", "path": ".github/projections/deps/projection.json", "changed": true, "written": false, "confirm": "5d0c4e1b2a39f8e7c6d1", "...": "..."}, "isError": false}}
 {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "set_part", "arguments": {"projection": "deps", "renderer": "dag", "confirm": "5d0c4e1b2a39f8e7c6d1"}}}
 ````
 
@@ -133,12 +135,12 @@ handled by the viewer, and `compare`, `check`, `describe_part`, `set_part`, and
 projection tab.
 
 **Reviewing a change to the tools.** This repository's own `agent-tools`
-projection (`.github/projections/agent-tools.json`) extracts every tool, its
-parameters, and every surface that exposes it (`projections mcp`, VS Code's
-`languageModelTools`, and the Copilot app canvas) directly from source at each
-revision. Its comparator classifies changes the way calling agents experience
-them—removing, narrowing, or making a parameter required is breaking—and flags
-drift across surfaces such as a stale VS Code manifest. Run
+projection (`.github/projections/agent-tools/projection.json`) extracts every
+tool, its parameters, and every surface that exposes it (`projections mcp`, VS
+Code's `languageModelTools`, and the Copilot app canvas) directly from source at
+each revision. Its comparator classifies changes the way calling agents
+experience them—removing, narrowing, or making a parameter required is
+breaking—and flags drift across surfaces such as a stale VS Code manifest. Run
 `projections compare main.. -p agent-tools --trust` to review changes.
 
 ## The viewer
@@ -175,12 +177,20 @@ tokenized URL (`http://127.0.0.1:PORT/TOKEN/`). Requests missing the random
 token or arriving with a non-loopback `Host` header are refused; hitting the
 bare port (or an invalid token) returns a brief page explaining that the full
 link is required and how to fetch it (`projections view current`) without ever
-revealing the link. The token and port are stored per project in the user cache
-so restarts reuse the same URL. Passing `--port N` to `projections view` or
-`projections view show` selects the port when starting a server and fails if a
-viewer is already running on a different port. Running
-`projections view stop --rotate` discards the saved link so the next server
-generates a fresh token and invalidates old URLs.
+revealing the link. The port is stored per project in the user cache, so a
+viewer that restarts listens at the same port; its token is new each time, so a
+link stops working when its viewer stops (a viewer started with `--trust` that
+replaces a running one in place keeps that one's token). The link only shows the
+viewer: its control endpoints, which the view subcommands and `projections mcp`
+use, also need a per-run control key that only the viewer's record in the user
+cache holds. The page may be framed only by itself and by pages on loopback; an
+app that frames it from another origin or scheme lists those CSP sources in
+`PROJECTIONS_VIEW_FRAME_ANCESTORS` (separated by spaces; `*` admits web pages
+but not custom schemes, which must be named) where it starts the viewer. Passing
+`--port N` to `projections view` or `projections view show` selects the port
+when starting a server and fails if a viewer is already running on a different
+port. Running `projections view stop --rotate` discards the saved link so the
+next server generates a fresh token and invalidates old URLs.
 
 In `projections mcp`, calling `open_projection` starts a viewer inside the MCP
 server process if one isn't already running. A per-repository record in the user
@@ -264,14 +274,33 @@ asking for the full link):
 }
 ```
 
-Include `--trust` in `runtimeArgs` only when the projection runs repository
-code, and keep `autoPort: false` so Claude does not reassign the server to a
-different port that the viewer wouldn't follow. Whether to commit or ignore
-`.claude/launch.json` is up to the repository. Because the Preview pane blocks
-requests from sandboxed frames to loopback addresses—including the viewer's
-renderer frames—the viewer opens renderer documents directly inside the same
-sandboxed frame there (see
+In an existing `.claude/launch.json`, add or replace only the
+`projections-viewer` configuration and keep the others. Keep that configuration
+as it is but for the adjustments below that apply: when 47470 is taken, another
+free port in both `runtimeArgs` and `port`. Keep `autoPort: false` so Claude
+does not reassign the server to a different port that the viewer wouldn't
+follow, and keep `runtimeExecutable` the installed `projections` (its absolute
+path, from `command -v projections`, if the app's `PATH` lacks it) rather than a
+shell wrapper or a binary built from source. Add `--trust` to `runtimeArgs` only
+when the projection runs repository code and the user has agreed: it lets every
+later launch of the entry run the checkout's code as it is then, so when the
+session ends, stop the viewer (`projections view stop`) and take the flag out
+unless the user wants it kept. A project has one viewer, so stop one that
+`projections view show` or `projections mcp` started (`projections view stop`)
+before `preview_start`. For a nested project, start `runtimeArgs` with
+`"-C", "<project directory>"` and pass the same `-C` to `projections view stop`
+and `projections view show`. Whether to commit or ignore `.claude/launch.json`
+is up to the repository. Because the Preview pane blocks requests from sandboxed
+frames to loopback addresses—including the viewer's renderer frames—the viewer
+opens renderer documents directly inside the same sandboxed frame there (see
 [renderer frames in the agent viewer](../design/agent-viewer.md#renderer-frames-a-browser-wont-load)).
+
+In T3 Code's in-app browser, open the viewer with
+`projections view show --theme t3code` and navigate the browser to the full URL
+it prints, `?theme=` included. T3 Code tells the page whether it shows light or
+dark, so the page follows the app's appearance as it changes; the seed gives it
+the default theme's colors in each. Don't ask which T3 Code theme the user
+picked: `t3code` is the same for all of them.
 
 To wire Projections into any MCP-compatible agent, register `projections mcp` as
 a stdio server running in the repository (or with `-C DIR`):
@@ -318,12 +347,13 @@ it does for the Copilot app.
   lines like graph links still enforce 3:1 contrast.
 - Pass a seed to `projections view --theme SEED` or
   `projections view show --theme SEED` as a built-in name (`claude` for Claude
-  Code's Preview pane, `chatgpt` for the ChatGPT and Codex apps' browser panes),
-  inline JSON, or a path to a JSON file. The CLI validates the seed (failing
-  with details if invalid) and appends it to the printed and opened URL as
-  `?theme=` holding the percent-encoded compact JSON. With `projections mcp`,
-  append `?theme=` to the URL returned by `open_projection` using
-  `encodeURIComponent(JSON.stringify(seed))` (making sure `#` becomes `%23`).
+  Code's Preview pane, `chatgpt` for the ChatGPT and Codex apps' browser panes,
+  `t3code` for T3 Code's in-app browser), inline JSON, or a path to a JSON file.
+  The CLI validates the seed (failing with details if invalid) and appends it to
+  the printed and opened URL as `?theme=` holding the percent-encoded compact
+  JSON. With `projections mcp`, append `?theme=` to the URL returned by
+  `open_projection` using `encodeURIComponent(JSON.stringify(seed))` (making
+  sure `#` becomes `%23`).
 - The seed lives strictly in that URL, not in the viewer process: opening the
   same viewer from another link (such as the Copilot app canvas or another
   browser) keeps its own theme. Reloads and reconnects preserve it. If a page
@@ -335,12 +365,14 @@ it does for the Copilot app.
 
 Because a theme seed describes the host app rather than the repository or
 machine (which may run several apps, including the Copilot app), Projections
-does not persist a default seed. Its two built-in seeds cover both light and
+does not persist a default seed. Its three built-in seeds cover both light and
 dark modes: `claude` matches Claude Code's Preview pane to the Claude app's
-adjacent Files and Terminal panes, and `chatgpt` matches the ChatGPT and Codex
-desktop apps' surfaces, text, hairline rules, and selection blue. For another
-app, the agent can read colors from the app's CSS or source, sample a screenshot
-for surface, text, and rule colors, or ask the user, then store the seed in that
+adjacent Files and Terminal panes, `chatgpt` matches the ChatGPT and Codex
+desktop apps' surfaces, text, hairline rules, and selection blue, and `t3code`
+matches T3 Code's default theme: the canvas its chat and in-app browser share,
+its text, muted text and pane rules, and its primary blue. For another app, the
+agent can read colors from the app's CSS or source, sample a screenshot for
+surface, text, and rule colors, or ask the user, then store the seed in that
 app's custom instructions or `AGENTS.md` and pass it whenever opening the
 viewer. In the Copilot app and VS Code, leave the seed out since they theme the
 viewer natively. For example, in a harness's instructions:

@@ -1,0 +1,7 @@
+decomposed:
+  extractors/workspace-dependencies:
+    library: [packages/extractors/node-workspace]
+    entry: [packages/extractors/workspace-dependencies/src/lib.rs]
+    composition: defaults
+    conformance: packages/extractors/node-workspace/tests/extend.rs
+pending: []

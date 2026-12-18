@@ -11,10 +11,12 @@ import type {
   RendererControl,
   RendererEnvironment,
   RendererFocus,
+  RendererMedium,
+  RendererOptions,
   RendererTheme,
   ScrollPosition,
 } from '@githubnext/projections-renderer-sdk/protocol'
-import type {SubjectPresence, ViewScope} from '@githubnext/projections-renderer-sdk/presentation'
+import type {NoChangesWords, SubjectPresence, ViewScope} from '@githubnext/projections-renderer-sdk/presentation'
 import type {PresentationSettings, Verification} from '@githubnext/projections-schemas'
 import type {RendererFrame} from '../frame.js'
 import type {ComparisonMode, Side} from '../modes.js'
@@ -129,6 +131,12 @@ export type ProjectionOptions = {
    */
   selectable?: boolean | undefined
   /**
+   * The medium the view is drawn for: `static` while it is drawn as a static image or recording rather than shown to a
+   * person (the snapshot page). Every renderer frame is told so (`RendererEnvironment.medium`), and the controller
+   * reports it (`ProjectionController.medium`) for the host's own chrome. Interactive by default.
+   */
+  medium?: RendererMedium | undefined
+  /**
    * The playback direction, for an embedder that moves `position` or `progress` itself (for example to record
    * playback): renderers draw the motion of that direction and report its step ends. Omitted, the core's own, which
    * follows playback and seeking.
@@ -235,6 +243,11 @@ export interface ProjectionController {
   subject: ViewSubject
   comparing: boolean
   projection: {id: string; title: string; renderer?: string}
+  /**
+   * What a comparison without changes says (`noChangesWords`), from the projection's title and the definition's noun
+   * (`presentation.noun`): the words the renderer's `NoChanges` pane and the CLI say too.
+   */
+  noChanges: NoChangesWords
   /** Every row (entities, relationships, changes) for table and text views. */
   rows: readonly Row[]
   /** Rows the scope, summary filter and `search` keep: in the Changes scope, those of its changes and their context. */
@@ -347,6 +360,11 @@ export interface ProjectionController {
   connector: boolean
   /** Whether anything can be selected in the view (`ProjectionOptions.selectable`): `false`, `select` and `hover` do nothing. */
   selectable: boolean
+  /**
+   * The medium the view is drawn for (`ProjectionOptions.medium`), `interactive` unless set: the host's own chrome (the
+   * summary bar's controls) reads it the way renderers read `RendererEnvironment.medium`.
+   */
+  medium: RendererMedium
   search: string
   selectedId: string | null
   /** The selected row with the targets it presents, and the specific target when one was chosen. */
@@ -456,12 +474,14 @@ export interface ProjectionController {
 /** @internal Everything `ProjectionStage` needs from the controller. */
 export interface StageBinding {
   init: InitPayload
+  /** The init of side by side's and swipe's panes, which a kept before pane holds while diff shows. */
+  pairedInit: InitPayload
   environment: RendererEnvironment
   progressPayload: ProgressPayload
   endpoints: Record<Side, ProgressPayload>
   /** In diff mode, the one progress to send (highlighting off), else none. */
   diffProgress: ProgressPayload | undefined
-  options: Record<string, ControlValue>
+  options: RendererOptions
   action: {id: string; sequence: number} | undefined
   filter: FilterPayload
   anchors: Record<Side, Record<string, AnchorRect | null>>
