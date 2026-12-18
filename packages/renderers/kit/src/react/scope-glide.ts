@@ -107,7 +107,14 @@ export function playGlide(root: Element, captured: GlideCapture): void {
     const id = element.getAttribute('data-entity-id')
     const same = captured.ids.has(element) && captured.ids.get(element) === id
     const was = same ? captured.boxes.get(element) : undefined
-    items.push({key: element, parent: carrier, was, now, from: was || id === null ? undefined : captured.folds.get(id)})
+    items.push({
+      key: element,
+      parent: carrier,
+      was,
+      now,
+      from: was || id === null ? undefined : captured.folds.get(id),
+      own: element.hasAttribute(ownViewChangeAttribute),
+    })
   }
   const {steps, duration} = planGlide(items)
   if (!steps.length) return

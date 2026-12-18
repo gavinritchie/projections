@@ -9,13 +9,8 @@ import {
   classifyChange,
   describeChange,
   emphasisInset,
-  cardTextMetrics,
-  statusIcons,
-  statusParts,
-  svgStatusWidth,
   contentStart,
   textPill,
-  type StatusPart,
 } from '@githubnext/projections-renderer-kit'
 import {
   CardChangeMarks,
@@ -39,7 +34,6 @@ import {unitTone} from './tone.js'
 import {createDiDiff, diffCardBoxes, type DiDependencyChange, type DiDiff, type DiDiffUnit} from './diff-model.js'
 import {diMetrics, monoAdvance, sansAdvance} from './geometry.js'
 import {lifetimePattern, markSpan} from './lifetime-mark.js'
-import {facetListWords, facetNouns, type DiFacetChange} from './facets.js'
 import {
   LifetimeMark,
   LinkView,
@@ -59,57 +53,16 @@ import {
 import {DependencyLine, DiLine, partsShown} from './diff-lines.js'
 import {LifetimePill, useTextAdvances} from './lifetime-pill.js'
 import {diffDrawn} from './drawn.js'
-import {keyed} from '@githubnext/projections-renderer-sdk/presentation'
+import {keyed, ownViewChange} from '@githubnext/projections-renderer-sdk/presentation'
 import {entityAliasesAttribute} from '@githubnext/projections-renderer-sdk/interactions'
-import {listingWords, type RegistrationRow} from './registrations.js'
+import type {DiFacetChange} from './facets.js'
 import {ListingDiffCard} from './listing-card.js'
+import {dependencySpeech, facetSpeech, unitStatusParts} from './diff-words.js'
 import {compositionMargin, emptyComposition} from './constants.js'
+import type {DiPicture} from './scope-morph.js'
+import {Arriving, useScopeHold, useScopeMove} from './scope-move.js'
 
-/** Each link kind's words as they start a line, singular and plural: "Dependency added", "Aliases removed". */
-const linkLabels: Record<DiDependencyChange['kind'], [string, string]> = {
-  dependency: ['Dependency', 'Dependencies'],
-  'runtime resolution': ['Runtime resolution', 'Runtime resolutions'],
-  alias: ['Alias', 'Aliases'],
-}
-
-/** The facets a card names as changed, in words: "Lifetime changed", "Lifetime and implementation changed". */
-export function facetWords(facets: readonly DiFacetChange[], dependencies = false): string | undefined {
-  if (!facets.length) return undefined
-  const nouns = [...facetListWords(facets), ...(dependencies ? ['dependencies'] : [])]
-  const listed = nouns.length === 1 ? nouns[0]! : `${nouns.slice(0, -1).join(', ')} and ${nouns.at(-1)}`
-  return `${listed} changed`
-}
-
-/** The links a card gained or lost, in words: "Dependency added", "Runtime resolutions removed", "Dependencies changed". */
-export function dependencyWords(dependencies: readonly DiDependencyChange[]): string {
-  const kinds = new Set(dependencies.map(item => item.kind))
-  const [singular, plural] = linkLabels[kinds.size === 1 ? [...kinds][0]! : 'dependency']
-  const changes = new Set(dependencies.map(item => item.change))
-  const change = changes.size === 1 ? [...changes][0]! : 'changed'
-  return `${dependencies.length > 1 || change === 'changed' ? plural : singular} ${change}`
-}
-
-/** A facet change for assistive technology: "lifetime changed, was Scoped, now Singleton". */
-const facetSpeech = (facet: DiFacetChange) => `${facetNouns[facet.facet][0]} changed, was ${facet.before}, now ${facet.after}`
-const dependencySpeech = (dependency: DiDependencyChange) => `${dependency.kind} ${dependency.change}: ${dependency.name}`
-
-/**
- * The status words in a card's footer: what changed about it, or the comparison's own word when that is more than
- * its footer band holds (the card shows each change in place). A card that only gained or lost links says which.
- */
-export function unitStatusParts(
-  unit: Pick<DiDiffUnit, 'status' | 'renamed' | 'facets' | 'dependencies'> & {rows?: readonly RegistrationRow[] | undefined},
-): StatusPart[] {
-  const generic = statusParts(unit)
-  const modified = (label: string): StatusPart => ({status: 'modified', glyph: '~', icon: statusIcons.modified, label})
-  if (unit.status === 'unchanged' && !unit.renamed) {
-    return unit.dependencies.length ? [modified(dependencyWords(unit.dependencies))] : generic
-  }
-  const words = listingWords(unit.rows, unit.dependencies, () => facetWords(unit.facets, unit.dependencies.length > 0))
-  if (!words || unit.status !== 'modified') return generic
-  const parts = unit.renamed ? [...generic.filter(part => part.status === 'renamed'), modified(words)] : [modified(words)]
-  return svgStatusWidth(parts, unit) <= diMetrics.width - 2 * cardTextMetrics.footerInset ? parts : generic
-}
+export {dependencyWords, facetWords, unitStatusParts} from './diff-words.js'
 
 type PartName = 'registration' | 'contract' | 'implementation' | 'whole'
 
@@ -439,7 +392,8 @@ function DiffCard(props: Parameters<typeof OneRegistrationDiffCard>[0]) {
  * or lost are listed on it, and drawn green, or red and dashed; a rewired
  * link shows both.
  */
-export function DiffView({model, emphasis, selectedId, hoveredId, onSelect, reportLegend, onAction}: RendererProps<typeof accepts>) {
+export function DiffView(props: RendererProps<typeof accepts>) {
+  const {model, emphasis, selectedId, hoveredId, onSelect, reportLegend, onAction} = props
   const scroller = useRef<HTMLDivElement>(null)
   // Opening or folding a module keeps the view on it: its scale holds and its control stays in place.
   const modules = useOpenModules(model, scroller)
@@ -490,9 +444,28 @@ export function DiffView({model, emphasis, selectedId, hoveredId, onSelect, repo
   const drawnPadding = useScrolledPadding(padding, drawnScale, fit.scale, {content: bounds.height, view: fit.height})
   // It opens on the top row's leftmost module frame, heading and all, or card.
   const start = useMemo(() => contentStart([...boxes.values(), ...frames], bounds, drawnPadding), [boxes, frames, bounds, drawnPadding])
-  const {zoom, scale} = useStageZoom(scroller, onAction, fit.scale, {floor, start, ...(modules.hold ? {hold: modules.hold} : {})})
+  // A switch between Changes and All moves the cards, frames and arrows from one layout to the other, the stage keeping
+  // its scale and the card in view where it was (the kit's `useHeldScale`, `useKeptView`).
+  const scopeHold = useScopeHold(props.scope, drawnScale, fit.scale)
+  const hold = scopeHold.held ?? modules.hold
+  const {zoom, scale, keep} = useStageZoom(scroller, onAction, fit.scale, {floor, start, ...(hold ? {hold} : {})})
   modules.usePlace(scale)
   if (drawnScale !== scale) setDrawnScale(scale)
+  const target = useMemo<DiPicture>(() => ({units, routes, frames, bounds, arriving: new Map()}), [units, routes, frames, bounds])
+  const {
+    picture,
+    canvas,
+    style: kept,
+  } = useScopeMove(scopeHold, {
+    scroller,
+    keep,
+    scale,
+    target,
+    diff,
+    reducedMotion: props.reducedMotion,
+    document: props.scope?.all ?? model,
+  })
+  const shownBounds = picture.bounds
 
   return (
     <div className="di-view" data-diff="">
@@ -508,52 +481,63 @@ export function DiffView({model, emphasis, selectedId, hoveredId, onSelect, repo
         data-zoom={zoom}
       >
         <svg
+          ref={canvas}
           className="di-canvas"
           role="group"
           aria-label={`Dependency injection composition, both revisions, ${units.length} registrations`}
-          viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`}
+          viewBox={`${shownBounds.x} ${shownBounds.y} ${shownBounds.width} ${shownBounds.height}`}
           data-scale={scale}
-          style={{width: bounds.width * scale, height: bounds.height * scale, visibility: scale ? undefined : 'hidden'}}
+          // It moves its own cards across a scope switch (`morphPicture`), not the page's glide.
+          {...ownViewChange}
+          style={{
+            width: shownBounds.width * scale,
+            height: shownBounds.height * scale,
+            visibility: scale ? undefined : 'hidden',
+            ...kept,
+          }}
         >
-          <ModuleFrames frames={frames} onFold={foldAgain} />
-          <FoldCards units={units} folds={diff.folds} open={open} top={unit => unit.y - halfHeight} onOpen={openFold} />
-          {units
+          <ModuleFrames frames={picture.frames} onFold={foldAgain} />
+          <FoldCards units={picture.units} folds={diff.folds} open={open} top={unit => unit.y - halfHeight} onOpen={openFold} />
+          {picture.units
             .filter(unit => !diff.folds.has(unit.id))
             .map((unit, index) => (
-              <DiffCard
-                key={unit.id}
-                unit={unit}
-                diff={diff}
-                emphasis={emphasis}
-                selectedId={selectedId}
-                onSelect={onSelect}
-                clipId={`${markerId}-card-${index}`}
-                inset={emphasisInset(borders)}
-                fillInset={emphasisInset(borders) + borders.strong / 2}
-              />
+              <Arriving key={unit.id} presence={picture.arriving.get(unit.id)}>
+                <DiffCard
+                  key={unit.id}
+                  unit={unit}
+                  diff={diff}
+                  emphasis={emphasis}
+                  selectedId={selectedId}
+                  onSelect={onSelect}
+                  clipId={`${markerId}-card-${index}`}
+                  inset={emphasisInset(borders)}
+                  fillInset={emphasisInset(borders) + borders.strong / 2}
+                />
+              </Arriving>
             ))}
           {links.map(link => (
-            <LinkView
-              key={link.key}
-              link={link}
-              route={routes.get(link.key)!}
-              markerId={markerId}
-              emphasis={emphasis(link, link.id)}
-              labelled={selectedUnits.has(link.fromId) || selectedUnits.has(link.toId)}
-              selectedId={selectedId}
-              onSelect={onSelect}
-              diff
-            />
+            <Arriving key={link.key} presence={picture.arriving.get(link.key)}>
+              <LinkView
+                link={link}
+                route={picture.routes.get(link.key)!}
+                markerId={markerId}
+                emphasis={emphasis(link, link.id)}
+                labelled={selectedUnits.has(link.fromId) || selectedUnits.has(link.toId)}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                diff
+              />
+            </Arriving>
           ))}
           <RaisedLinks
             links={links}
-            routes={routes}
+            routes={picture.routes}
             markerId={markerId}
             ringed={ringed}
             emphasisOf={link => emphasis(link, link.id)}
             diff
           />
-          <EdgeOrigins edges={linkOrigins(links, routes, link => emphasis(link, link.id))} />
+          <EdgeOrigins edges={linkOrigins(links, picture.routes, link => emphasis(link, link.id))} />
         </svg>
       </div>
     </div>

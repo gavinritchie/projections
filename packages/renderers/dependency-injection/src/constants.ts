@@ -201,3 +201,10 @@ export const nameRise = 8
 
 /** Bundles of arrows a wrapped gap holds side by side at its usual width; each more widens it by a track. */
 export const bundlesPerGap = 3
+
+// scope-morph.ts
+
+/** How many stretches a route is sampled in to move it across a scope switch: enough that its curves stay smooth. */
+export const routeSamples = 32
+/** The most routes' samples kept at once: past it they are measured again, so a long session never hoards them. */
+export const routeSampleCache = 4000

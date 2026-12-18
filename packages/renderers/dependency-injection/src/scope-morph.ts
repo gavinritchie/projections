@@ -1,0 +1,186 @@
+// A switch between the Changes scope and All, moved: each card from where the old scope's layout put it to where the new
+// one does, each module's frame with its cards, each arrow's route with them, and what only the new layout draws fading
+// in, on the kit's view change clock (`useScopeMorph`).
+import {arrivalPresence, followEndpoints, type Point} from '@githubnext/projections-renderer-kit'
+import type {DiDiffUnit} from './diff-model.js'
+import type {LinkRoute} from './card.js'
+import type {ModuleFrame} from './module-frames.js'
+import {routeSampleCache, routeSamples} from './constants.js'
+
+/** A box, layout units. */
+interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** What a diff draws that moves: its cards, its arrows' routes, its modules' frames and its bounds. */
+export interface DiPicture {
+  units: readonly DiDiffUnit[]
+  routes: ReadonlyMap<string, LinkRoute>
+  frames: readonly ModuleFrame[]
+  bounds: Box
+  /** How present each card, arrow (by its key) and frame (`frame:` and its module) only the new layout draws is. */
+  arriving: ReadonlyMap<string, number>
+}
+
+/** The cards an arrow joins, by its key. */
+export type ArrowEnds = ReadonlyMap<string, {from: string; to: string}>
+
+/** Points along a route, evenly spaced by length (`routeSamples` of them), from its start to its head's base. */
+export type SampleRoute = (route: LinkRoute) => readonly Point[]
+
+const mixed = (a: number, b: number, mix: number) => a + (b - a) * mix
+const between = (a: Point, b: Point, mix: number): Point => ({x: mixed(a.x, b.x, mix), y: mixed(a.y, b.y, mix)})
+const boxBetween = (a: Box, b: Box, mix: number): Box => ({
+  x: mixed(a.x, b.x, mix),
+  y: mixed(a.y, b.y, mix),
+  width: mixed(a.width, b.width, mix),
+  height: mixed(a.height, b.height, mix),
+})
+const shifted = (point: Point, by: Point): Point => ({x: point.x + by.x, y: point.y + by.y})
+const pathThrough = (points: readonly Point[]) =>
+  points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(' ')
+
+/**
+ * A route `mix` of the way from `was` to `now`, drawn through the points both are sampled at (`sample`), each moved
+ * between the two by its place along them, its ends and head moved with them.
+ */
+function routeBetween(was: LinkRoute, now: LinkRoute, mix: number, sample: SampleRoute): LinkRoute {
+  const [a, b] = [sample(was), sample(now)]
+  if (!a.length || a.length !== b.length) return now
+  return {
+    ...now,
+    d: pathThrough(a.map((point, index) => between(point, b[index] ?? point, mix))),
+    start: between(was.start, now.start, mix),
+    base: between(was.base, now.base, mix),
+    end: between(was.end, now.end, mix),
+  }
+}
+
+/** A route carried with its cards, `source` and `target` away from where it was laid out (`followEndpoints`). */
+function routeCarried(route: LinkRoute, source: Point, target: Point, sample: SampleRoute): LinkRoute {
+  const points = sample(route)
+  if (!points.length) return route
+  return {
+    ...route,
+    d: pathThrough(followEndpoints([...points], source, target)),
+    start: shifted(route.start, source),
+    base: shifted(route.base, target),
+    end: shifted(route.end, target),
+  }
+}
+
+/**
+ * The picture `mix` (0 to 1) of the way from `from` to `to`: a card or module frame both draw moves and resizes between
+ * them, an arrow both draw moves through its points from one route to the other, and a card, frame or arrow only `to`
+ * draws stands where it goes, fading in (`arrivalPresence`), an arrow carried with the cards it joins (`ends`) while they
+ * move, so it never hangs off one on its way. It is drawn in `to`'s bounds, `from` moved into them (`rebased`).
+ */
+/**
+ * `picture` as drawn in `bounds`: each card, frame and route moved by how far `bounds`' origin is from its own, so it
+ * sits where it did in its own drawing.
+ */
+export function rebased(picture: DiPicture, bounds: Box, sample: SampleRoute): DiPicture {
+  const by = {x: bounds.x - picture.bounds.x, y: bounds.y - picture.bounds.y}
+  if (!by.x && !by.y) return picture
+  const routes = new Map(
+    [...picture.routes].map(([key, route]) => {
+      const points = sample(route).map(point => shifted(point, by))
+      return [
+        key,
+        {
+          ...route,
+          d: points.length ? pathThrough(points) : route.d,
+          start: shifted(route.start, by),
+          base: shifted(route.base, by),
+          end: shifted(route.end, by),
+        },
+      ]
+    }),
+  )
+  return {
+    ...picture,
+    units: picture.units.map(unit => ({...unit, x: unit.x + by.x, y: unit.y + by.y})),
+    frames: picture.frames.map(frame => ({...frame, x: frame.x + by.x, y: frame.y + by.y})),
+    routes,
+    bounds,
+  }
+}
+
+export function morphPicture(given: DiPicture, to: DiPicture, mix: number, ends: ArrowEnds, sample: SampleRoute): DiPicture {
+  // Drawn in the new layout's bounds, so the drawing is the size and place the stage lays out, the old picture moved to
+  // sit in them where it sat in its own.
+  const from = rebased(given, to.bounds, sample)
+  const arriving = new Map<string, number>()
+  const comes = arrivalPresence(mix, false)
+  const was = new Map(from.units.map(unit => [unit.id, unit]))
+  const units = to.units.map(unit => {
+    const old = was.get(unit.id)
+    if (!old) arriving.set(unit.id, comes)
+    if (!old) return unit
+    return {...unit, x: mixed(old.x, unit.x, mix), y: mixed(old.y, unit.y, mix), width: mixed(old.width, unit.width, mix)}
+  })
+  const drawn = new Map(units.map(unit => [unit.id, unit]))
+  const target = new Map(to.units.map(unit => [unit.id, unit]))
+  // How far a card is drawn from where `to` puts it.
+  const away = (id: string | undefined): Point => {
+    const now = id === undefined ? undefined : drawn.get(id)
+    const end = id === undefined ? undefined : target.get(id)
+    return now && end ? {x: now.x - end.x, y: now.y - end.y} : {x: 0, y: 0}
+  }
+  const routes = new Map(
+    [...to.routes].map(([key, route]) => {
+      const old = from.routes.get(key)
+      if (old) return [key, routeBetween(old, route, mix, sample)]
+      arriving.set(key, comes)
+      const joined = ends.get(key)
+      return [key, routeCarried(route, away(joined?.from), away(joined?.to), sample)]
+    }),
+  )
+  const oldFrames = new Map(from.frames.map(frame => [frame.module, frame]))
+  const frames = to.frames.map(frame => {
+    const old = oldFrames.get(frame.module)
+    if (old) return {...frame, ...boxBetween(old, frame, mix)}
+    arriving.set(`frame:${frame.module}`, comes)
+    return frame
+  })
+  return {units, routes, frames, bounds: to.bounds, arriving}
+}
+
+/** How far the farthest card both pictures draw moves from one to the other within the drawing, layout units. */
+export function pictureTravel(given: DiPicture, to: DiPicture): number {
+  const by = {x: to.bounds.x - given.bounds.x, y: to.bounds.y - given.bounds.y}
+  const was = new Map(given.units.map(unit => [unit.id, {x: unit.x + by.x, y: unit.y + by.y}]))
+  let farthest = 0
+  for (const unit of to.units) {
+    const old = was.get(unit.id)
+    if (old) farthest = Math.max(farthest, Math.hypot(unit.x - old.x, unit.y - old.y))
+  }
+  return farthest
+}
+
+const sampled = new Map<string, readonly Point[]>()
+let measuring: SVGPathElement | undefined
+
+/**
+ * A route's points as the browser draws its path (`getPointAtLength`), evenly spaced by length: none without a
+ * document to measure it in, where routes don't move. Kept by path, so a route is sampled once however many frames draw it.
+ */
+export function sampleRoute(route: LinkRoute): readonly Point[] {
+  const known = sampled.get(route.d)
+  if (known) return known
+  if (typeof document === 'undefined') return []
+  const path = measuring ?? document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  measuring = path
+  path.setAttribute('d', route.d)
+  const length = path.getTotalLength()
+  const points = Array.from({length: routeSamples + 1}, (_, index) => {
+    const {x, y} = path.getPointAtLength((length * index) / routeSamples)
+    return {x, y}
+  })
+  if (sampled.size >= routeSampleCache) sampled.clear()
+  sampled.set(route.d, points)
+  return points
+}

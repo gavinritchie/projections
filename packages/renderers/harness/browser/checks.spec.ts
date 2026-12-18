@@ -23,13 +23,6 @@ const diFixedCards =
 const filePackingCells =
   "The file-packing renderer sizes each cell by its data, so a label can't grow its cell, and cuts a file or folder's name to one line even in a cell tall enough to hold it on two or three."
 
-/**
- * Why the dependency-injection renderer fails `scope-switch`, until it moves its own picture: it lays out its SVG cards
- * for each scope and draws the new layout at once, rather than with the kit's `useScopeMorph`.
- */
-const diScopeJump =
-  "The dependency-injection renderer lays out its own SVG cards and arrows for each scope and draws the new scope's layout at once when the host switches between Changes and All, rather than moving its cards there with the kit's useScopeMorph."
-
 /** Every database scenario: each presents an extraction with that room (`databaseStatusRoom`). */
 const databaseScenarios = everyScenario.filter(({directory}) => directory === 'database').map(({key}) => key)
 
@@ -49,25 +42,6 @@ interface ScopedIssue {
  * why, until its renderer moves it. Merged into `knownIssues`.
  */
 const scopeJumps: Record<string, string> = {
-  ...Object.fromEntries(
-    [
-      'captive-fixed',
-      'captive-introduced',
-      'cycle',
-      'forwarded-headers',
-      'grouped-modules',
-      'keyed-generic',
-      'large-shop',
-      'long-names',
-      'orders',
-      'orders-priority',
-      'scoring',
-      'scoring-priority',
-      'several-registrations',
-      'spring-orders',
-      'wide',
-    ].map(id => [`dependency-injection/${id}`, diScopeJump]),
-  ),
   ...Object.fromEntries(
     ['aspire-ordering', 'go-request-flows', 'go-request-flows-band', 'long-identifiers'].map(id => [
       `graph/${id}`,

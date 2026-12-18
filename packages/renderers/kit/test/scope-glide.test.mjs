@@ -57,3 +57,14 @@ test("a glide's frames start where the block was, ease to where it is and fade a
   assert.equal(arrivalPresence(0.3, false), 0, 'an arrival without a fold waits until the rest has moved')
   assert.ok(arrivalPresence(0.3, true) > 0, 'one opening out of a fold fades in as it leaves it')
 })
+
+test('a block that moves itself is carried by the block it sits in, and no further', () => {
+  const {steps} = planGlide([
+    {key: 'page', was: box(0, 400), now: box(40, 400)},
+    {key: 'canvas', parent: 'page', was: box(0, 300), now: box(200, 300), own: true},
+  ])
+  assert.deepEqual(
+    steps.map(({key, offset}) => ({key, offset})),
+    [{key: 'page', offset: {x: 0, y: -40}}],
+  )
+})
