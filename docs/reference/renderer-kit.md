@@ -2915,6 +2915,7 @@ One block of the page across a view change, in document order: a block after the
 | `from` | `from?: GlideBox \| undefined` | For a block only the new view draws, the box of the fold that stood for it in the old view, which it opens out of. |
 | `key` | `key: K` | The block: what its step names. |
 | `now` | `now: GlideBox` | Its box in the new view. |
+| `own` | `own?: boolean \| undefined` | Whether it moves itself across a view change (the SDK's `ownViewChange`): it is carried as far as the block it sits in moves, and no further, its own move left to it. |
 | `parent` | `parent?: K \| undefined` | The nearest block it sits in, which carries it. |
 | `was` | `was?: GlideBox \| undefined` | Its box in the old view; absent when only the new view draws it. |
 
@@ -4603,7 +4604,8 @@ planGlide<K>(items: Iterable<GlideItem<K>>): GlidePlan<K>
 How a page moves from one view to the next: each block both views draw from where it was (`was`) to where it is
 (`now`), and each block only the new view draws fading in, from the fold that stood for it (`from`) where there was
 one. A block moves with the block it sits in, so only what moves within its parent gets a step of its own: an item
-shown above a list moves the list's later items, and each carries what it holds. A block that moves less than
+shown above a list moves the list's later items, and each carries what it holds. A block that moves itself (`own`)
+is only carried. A block that moves less than
 `glideLeastMovePx` doesn't move. The plan takes as long as its farthest block's travel needs.
 
 ### `Point`
