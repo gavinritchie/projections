@@ -35,6 +35,7 @@ export const frameChecks: Pick<
   | 'link-routes'
   | 'drawn-reported'
   | 'link-craft'
+  | 'link-shape'
 > = {
   ...contentChecks,
   ...drawnChecks,

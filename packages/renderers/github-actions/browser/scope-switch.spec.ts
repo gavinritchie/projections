@@ -14,8 +14,11 @@ const all: FilterPayload = {query: '', changesOnly: false, ids: null, scope: nul
 const scenario = 'github-actions/many'
 /** How far the person pans while the workflow moves, CSS px. */
 const pan = 60
-/** Most a card or arrow may move from one frame to the next while it moves, CSS px: further, it jumped. */
-const step = 120
+/**
+ * How far a card or arrow may move away from where it rests again once it heads there, CSS px: a pixel's rounding.
+ * Further, it was drawn somewhere else in between, as at rest before moving back.
+ */
+const backtrack = 2
 /**
  * How many times slower the CPU runs while the person switches back: slow enough that the switch back lands inside a
  * step of the move under way, as on a busy machine, where a move that kept stepping drew the new view at rest between
@@ -90,14 +93,17 @@ test('switching back before a scope switch lands moves the workflow back, nothin
   await expect(scroll(page)).not.toHaveAttribute('aria-busy', 'true')
   await rested(page)
   const {frames} = await stage.measure<{frames: {ms: number; items: Record<string, [number, number, number, number]>}[]}>('motionRead')
-  const jumps: string[] = []
-  for (const [index, frame] of frames.entries()) {
-    const previous = frames[index - 1]
-    if (!previous) continue
-    for (const [item, [x, y]] of Object.entries(frame.items)) {
-      const was = previous.items[item]
-      if (was && Math.hypot(x - was[0], y - was[1]) > step) jumps.push(`${item} at ${Math.round(frame.ms)} ms`)
-    }
+  // However far apart a slow machine draws the frames, each card and arrow only nears where it rests once it is at its
+  // farthest from there: the switch back moves it straight back.
+  const turned: string[] = []
+  for (const [item, [restX, restY]] of Object.entries(frames.at(-1)?.items ?? {})) {
+    const away = frames.flatMap(frame => {
+      const at = frame.items[item]
+      return at ? [{ms: frame.ms, distance: Math.hypot(at[0] - restX, at[1] - restY)}] : []
+    })
+    const farthest = away.reduce((best, each, index) => (each.distance > (away[best]?.distance ?? 0) ? index : best), 0)
+    const back = away.slice(farthest).find((each, index, after) => each.distance > (after[index - 1]?.distance ?? Infinity) + backtrack)
+    if (back) turned.push(`${item} at ${Math.round(back.ms)} ms`)
   }
-  expect(jumps).toEqual([])
+  expect(turned, 'moved away from where it rests after heading there').toEqual([])
 })
