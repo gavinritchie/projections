@@ -30,13 +30,6 @@ const filePackingCells =
 const diScopeJump =
   "The dependency-injection renderer lays out its own SVG cards and arrows for each scope and draws the new scope's layout at once when the host switches between Changes and All, rather than moving its cards there with the kit's useScopeMorph."
 
-/**
- * Why the GitHub Actions renderer fails `scope-switch`, until it moves its own picture: its cards are laid out for each
- * scope in the background and placed at once, its stage refitted and scrolled to the new layout's opening view.
- */
-const actionsScopeJump =
-  "The GitHub Actions renderer lays out its job cards for each scope in the background and places them at once when the host switches between Changes and All, refitting its stage and scrolling it to the new layout's opening view, rather than moving the cards there with the kit's useViewMorph and keeping the view where it was."
-
 /** Every database scenario: each presents an extraction with that room (`databaseStatusRoom`). */
 const databaseScenarios = everyScenario.filter(({directory}) => directory === 'database').map(({key}) => key)
 
@@ -74,9 +67,6 @@ const scopeJumps: Record<string, string> = {
       'spring-orders',
       'wide',
     ].map(id => [`dependency-injection/${id}`, diScopeJump]),
-  ),
-  ...Object.fromEntries(
-    ['delivery', 'fanout', 'many', 'pipeline', 'release', 'steps', 'wide'].map(id => [`github-actions/${id}`, actionsScopeJump]),
   ),
   ...Object.fromEntries(
     ['aspire-ordering', 'go-request-flows', 'go-request-flows-band', 'long-identifiers'].map(id => [

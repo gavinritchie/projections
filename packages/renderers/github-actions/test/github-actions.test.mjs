@@ -726,3 +726,36 @@ test("the Changes scope draws a job added to an alls-green job's needs, not the 
   assert.deepEqual([...hiddenNeeds({...scope, all: model}, shown, 'before')], [['job:check', 10]])
   assert.equal(hiddenNeeds(undefined, shown, 'diff').size, 0)
 })
+
+test('a scope switch moves each card and arrow both layouts draw, and fades in what only the new one draws', async () => {
+  const {morphLayout, layoutTravel, restingLayout} = await import('../node_modules/.cache/test/scope-morph.js')
+  const layout = (points, routes) => ({
+    points: new Map(Object.entries(points)),
+    routes: new Map(Object.entries(routes)),
+    sizes: new Map(),
+    groups: new Map(),
+    blocks: new Map(),
+    wraps: new Map(),
+    width: 1000,
+    height: 600,
+  })
+  const route = (x1, y1, x2, y2) => [
+    {x: x1, y: y1},
+    {x: x1 + (x2 - x1) / 3, y: y1},
+    {x: x1 + (2 * (x2 - x1)) / 3, y: y2},
+    {x: x2, y: y2},
+  ]
+  const from = restingLayout(layout({trigger: {x: 100, y: 100}, build: {x: 400, y: 100}}, {'trigger>build': route(160, 100, 340, 100)}))
+  const to = restingLayout(
+    layout({trigger: {x: 100, y: 300}, build: {x: 400, y: 300}, test: {x: 700, y: 300}}, {'trigger>build': route(160, 300, 340, 300)}),
+  )
+  assert.equal(layoutTravel(from, to), 200)
+  const half = morphLayout(from, to, 0.5)
+  assert.deepEqual(half.layout.points.get('build'), {x: 400, y: 200}, 'a card both draw is half way')
+  assert.deepEqual(half.layout.points.get('test'), {x: 700, y: 300}, 'a card only the new layout draws stands where it goes')
+  assert.ok(half.arriving.get('test') < 1, 'and fades in')
+  assert.ok(!half.arriving.has('build'))
+  const start = half.layout.routes.get('trigger>build')[0]
+  assert.ok(start.y > 100 && start.y < 300, 'an arrow both draw moves with its cards')
+  assert.equal(morphLayout(from, to, 1).arriving.get('test'), 1)
+})

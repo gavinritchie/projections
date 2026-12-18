@@ -4148,6 +4148,16 @@ A card a morphing route must keep clear of.
 | `swept` | `swept: FaceBox` | The box its box sweeps over the whole move (moving and resizing steadily, the box around its two ends). |
 | `travel` | `travel: number` | How far any of its edges moves over the whole move, both axes together (`boxTravel`). |
 
+### `morphRoute`
+
+```ts
+morphRoute(a: Spline, b: Spline, mix: number): Spline
+```
+
+Morphs two routes that both end with the arrowhead's straight lead-in: the
+bodies morph by position along them and the lead-ins separately, so the
+route still runs straight into its arrowhead in every frame.
+
 ### `MorphSlot`
 
 ```ts
