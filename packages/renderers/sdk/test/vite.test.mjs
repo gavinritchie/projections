@@ -384,6 +384,9 @@ test("a source's manifest fields join the build options from code, and its outpu
     resolvePath('/repo/renderer/site').replaceAll('\\', '/'),
   )
   assert.equal(rendererSourceOptions({...manifest, output: 'index.html'}, file, code).outDir, undefined)
+  // `build.output` is always a directory, whatever its name.
+  const named = rendererSourceOptions({...manifest, build: {command: ['make'], output: 'out.html'}}, file, code)
+  assert.equal(named.outDir, resolvePath('/repo/renderer/out.html').replaceAll('\\', '/'))
   // An explicit outDir wins.
   assert.equal(rendererSourceOptions({...manifest, output: 'site'}, file, {...code, outDir: 'elsewhere'}).outDir, 'elsewhere')
 })

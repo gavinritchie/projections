@@ -51,11 +51,14 @@ export type RendererSourceBuildOptions = Omit<RendererBuildOptions, ManifestOpti
   outDir?: string
 }
 
-/** Where a source's build writes by default: its `build.output`, or its `output` unless that's a single HTML file. */
+/**
+ * Where a source's build writes by default: its `build.output`, always a directory, or its `output` unless that's a
+ * single HTML file.
+ */
 function sourceOutDir(source: RendererSource, directory: string): string | undefined {
-  const output = source.build?.output ?? source.output
-  if (output === undefined || /\.html?$/iu.test(output)) return undefined
-  return packagePath(directory, output)
+  if (source.build) return packagePath(directory, source.build.output)
+  if (source.output === undefined || /\.html?$/iu.test(source.output)) return undefined
+  return packagePath(directory, source.output)
 }
 
 /**
