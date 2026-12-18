@@ -25,16 +25,20 @@ export const rowShows = (line: ChangeLine, shows: (value: string) => boolean) =>
 const fieldChangeWords: Readonly<Record<FieldStatus, string>> = {added: 'added', removed: 'removed', modified: 'changed'}
 
 /**
- * How a line names a data field: by its key exactly as written (`maxLength`, `db_index`), in the code font
- * (`ChangeLine.field`), never capitalized or split into words, since a renderer doesn't guess from a key's shape what it
- * is.
+ * How a line names a data field: by the words declared for it (`fieldLabels`: `Default changed`, under a key's marker
+ * `Foreign key default changed`), else by its key exactly as written, in the code font (`ChangeLine.field`: `db_index`
+ * `changed`), never capitalized or split into words, since a renderer doesn't guess from a key's shape what it is.
  */
-const fieldLine = (key: string, status: FieldStatus) => ({key: `field-${key}`, field: key, word: fieldChangeWords[status]})
+function fieldLine(key: string, words: string): ChangeLine {
+  if (!Object.hasOwn(fieldLabels, key)) return {key: `field-${key}`, field: key, word: words}
+  const label = fieldLabel(key)
+  return {key: `field-${key}`, word: `${label.start} ${words}`, phrase: `${label.phrase} ${words}`}
+}
 
 /**
- * Changed `data` fields other than those already said, each a line by its key (`fieldLine`): a field both versions have
- * with its old and new values (`default` `changed`), and one only one version has (`fieldStatus`) as added or removed
- * with its one value (`default` `added`), never a change from or to `null`.
+ * Changed `data` fields other than those already said, each a line by name (`fieldLine`): a field both versions have
+ * with its old and new values (`Default changed`), and one only one version has (`fieldStatus`) as added or removed with
+ * its one value (`Default added`), never a change from or to `null`.
  */
 export function otherFields(before: Entity, after: Entity, said: readonly string[]): ChangeLine[] {
   return (
