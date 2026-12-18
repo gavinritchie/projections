@@ -3,7 +3,9 @@ import type {AlignStep} from './align.js'
 
 /** An alignment step with its item: one both sequences keep or `before` alone has (from `before`), or one `after` adds. */
 export interface AlignedItem<T> {
+  /** `same` for an item both sequences keep, `removed` for one only `before` has, `added` for one only `after` has. */
   op: AlignStep['op']
+  /** The item, from `before` unless it was added. */
   item: T
 }
 
