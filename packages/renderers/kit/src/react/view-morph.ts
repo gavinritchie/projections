@@ -58,6 +58,8 @@ export function useViewMorph<F>(frame: F, view: unknown, morph: ViewMorph<F>, op
     let last: number | undefined
     let elapsed = 0
     let handle = 0
+    // Set as the next change, or the document or motion setting, replaces this one: its steps stop.
+    let stopped = false
     const step = (now: number) => {
       elapsed += last === undefined ? 0 : Math.min(now - last, most)
       last = now
@@ -65,11 +67,16 @@ export function useViewMorph<F>(frame: F, view: unknown, morph: ViewMorph<F>, op
       // Drawn in this frame, before its layout and paint, so no painted frame misses a step.
       // eslint-disable-next-line @eslint-react/dom-no-flush-sync -- each step must render in its frame, before its paint.
       flushSync(() => setMove(done ? undefined : {from, mix: viewChangeMix(elapsed, duration)}))
-      if (!done) handle = requestAnimationFrame(step)
+      // This step's own render may have started the next change, which stopped this one: it asks for no more frames,
+      // or it would go on drawing its own move between the next change's frames.
+      if (!done && !stopped) handle = requestAnimationFrame(step)
     }
     setMove({from, mix: viewChangeMix(0, duration)})
     handle = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(handle)
+    return () => {
+      stopped = true
+      cancelAnimationFrame(handle)
+    }
   }, [view, document, reducedMotion])
   const shown = move ? morph(move.from, frame, move.mix) : frame
   useLayoutEffect(() => {
