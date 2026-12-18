@@ -681,19 +681,22 @@ the other side of it in C#:
 
 Which language each layer is in is
 [where each layer lives](#where-each-layer-lives)'s rule. The facts document is
-the seam in every built-in, whatever its languages, so the engine applies
-conventions to it and a team's hooks and passes read the same kinds. When read
-and build are in different languages (Prisma 5 to 7 reading in Rust and building
-in TypeScript, say), the runner runs the reader, under the built-in's trust and
-scope, and passes its facts to the build in the request. A custom extractor in
-another SDK can ask for a built-in's facts the same way, as **upstream facts**:
-its definition names the built-in under `extractor.upstream` as it does today,
-asks for its facts rather than its extraction, naming the kinds it needs, and
-the runner runs the same reader and passes those facts in. Every kind has a
-schema, but a kind becomes stable only on demand, when something outside its
-built-in relies on it (a team's hooks or passes, or another SDK's custom
-extractor), since each stable kind is a contract to keep. This extends
-[upstream extractions](../extractor-composition.md) and keeps
+the seam in every built-in, whatever its languages: the runner runs the read,
+under the built-in's trust and scope, the engine applies conventions over facts,
+and the runner passes the facts to the build in its request. The build never
+starts the reader itself, so the engine always stands between them, which
+conventions over facts need to reach every pass, and a team's hooks and passes
+read the same kinds. That holds when read and build share a language and when
+they don't (Prisma 5 to 7 reading in Rust and building in TypeScript, say). A
+team's extension asks for a built-in's facts the same way, as **upstream
+facts**: its definition names the built-in under `extractor.upstream` as it does
+today, asks for its facts rather than its extraction, naming the kinds it needs,
+and the runner runs the built-in's read and the engine's conventions over facts,
+and passes those facts in. A custom extractor in another SDK can do the same.
+Every kind has a schema, but a kind becomes stable only on demand, when
+something outside its built-in relies on it (a team's hooks or passes, or
+another SDK's custom extractor), since each stable kind is a contract to keep.
+This extends [upstream extractions](../extractor-composition.md) and keeps
 [the invariant](../../../CONTRIBUTING.md#invariants): the facts are of the
 commit being projected. Porting a large Rust parser into every language is
 rejected; see [alternatives](#alternatives-considered).
@@ -803,17 +806,24 @@ A prepare step in the repository's environment file builds it
 since extractors run without the network and the protocol's stdout must hold
 only the extraction: `dotnet run` would build first, and MSBuild's output could
 reach stdout before the SDK's entry point controls it. The definition then runs
-the built assembly directly, with the repository's own .NET:
+the built assembly directly, with the repository's own .NET, and asks for
+`dotnet-di`'s facts as upstream facts:
 
 ```json
 {
   "id": "services",
   "extractor": {
     "command": ["dotnet", "tools/Larkspur.Projections/bin/Release/net10.0/Larkspur.Projections.dll"],
-    "sources": ["tools/Larkspur.Projections"]
+    "sources": ["tools/Larkspur.Projections"],
+    "upstream": {
+      "services": {
+        "extractor": "dotnet-di",
+        "inputs": {"project": "src/Billing.Api/Billing.Api.csproj"},
+        "facts": ["di.registration", "di.type"]
+      }
+    }
   },
   "renderer": "dependency-injection",
-  "inputs": {"project": "src/Billing.Api/Billing.Api.csproj"},
   "execution": {
     "environment": ["HOME", "DOTNET_ROOT", "NUGET_PACKAGES"],
     "prepare": ["larkspur-projections"]
@@ -821,10 +831,13 @@ the built assembly directly, with the repository's own .NET:
 }
 ```
 
-`DotnetServices.Main` does what `dotnet-support` and `dotnet-services` do in
-Rust today: it builds the project, runs the prebuilt helper (shipped inside the
-package) in its own process, reads the facts, runs the passes and writes the
-extraction with the SDK's entry point.
+`DotnetServices.Main` reads the facts from the request, runs the passes and
+writes the extraction with the SDK's entry point. It never builds the project or
+starts the helper: the runner runs `dotnet-di`'s read layer first, as it does
+for the built-in itself. That layer is `dotnet-support`, in Rust as today: it
+builds the project, runs the prebuilt helper in its own process and reports
+their failures. The engine then applies conventions over facts, so the team's
+pass sees them.
 
 ### Changes to the design doc
 
@@ -978,10 +991,12 @@ tiers, and a team uses the lowest one that can say what it means:
    construction, so it can't read files, run tools or reach the network. A test
    holds the native interpreter to `rules.wasm`'s results.
    [#1256](https://github.com/githubnext/projections/pull/1256) landed that
-   native evaluator in the Rust SDK's `hooks` feature, linked into an extractor;
-   under [the layer rule](#where-each-layer-lives) the engine calls it instead,
-   so a hook is bounded by its cost meter and #1256's limits on expansion and
-   result size, not by an extractor process's memory ceiling.
+   native evaluator in the Rust SDK's `hooks` feature, linked into an extractor.
+   Under [the layer rule](#where-each-layer-lives) the engine calls it instead,
+   in a worker process of its own under the same memory ceiling and timeout as
+   an extractor's process. The cost meter can't charge every allocation before
+   it happens, so those limits stay the boundary: a hook that exhausts them
+   fails its extraction, never the engine.
 3. **A code library**, the deep fallback: a convention that joins across items,
    reads another file in the repository, follows calls, or needs state. It is a
    custom extractor, needs `--trust`, and is written in the built-in's build
@@ -1091,11 +1106,11 @@ target's ID, or null for none:
 **Tier 3.** Larkspur's service catalog, `catalog/services.yaml`, maps each
 service to its on-call rotation. A review should show the rotation that owns a
 changed Deployment. That joins manifests with a file that isn't a manifest, so
-it's a Rust pass composed with the Kubernetes library. A sketch, with `Catalog`
-and `read_catalog` the team's own:
+it's a Rust pass composed with the Kubernetes library. A sketch on the library's
+current API, with `Catalog` and its `parse` the team's own:
 
 ```rust
-use projections_extractor_kubernetes::{PASS_ACCESS, Pass, defaults};
+use projections_extractor_kubernetes::{PASS_ACCESS, Pass, collect, defaults};
 
 fn rotations(catalog: Catalog) -> Pass {
     Pass::new("rotations", move |cluster| {
@@ -1111,10 +1126,17 @@ fn rotations(catalog: Catalog) -> Pass {
 }
 
 fn main() -> std::process::ExitCode {
-    let catalog = read_catalog("catalog/services.yaml");
-    projections_extractor_kubernetes::main(|| defaults().after(PASS_ACCESS, [rotations(catalog)]))
+    projections_extractor_sdk::main("rotations", |cx| {
+        let catalog = Catalog::parse(&cx.read_source("catalog/services.yaml")?)?;
+        collect(cx, || defaults().after(PASS_ACCESS, [rotations(catalog)]))
+    })
 }
 ```
+
+It reads the catalog through the request's context, so each side of a comparison
+reads its own revision's catalog. Once the Kubernetes built-in reads at the
+seam, `collect` takes the manifests' facts from the request instead of reading
+them.
 
 ### What would move, built-in by built-in
 
@@ -1437,12 +1459,17 @@ Deliverables:
   compatibility gate runs in CI from the first stable kind.
 - The C# libraries: `GitHubNext.Projections.Extractors.DotnetServices`,
   `.EfCore` and `.PublicApi`, each with typed facts, named passes, `Defaults`,
-  `Main` (the build, the prebuilt helper in its own process, and failure
-  reporting, ported from `dotnet-support`'s `toolchain.rs`, `failure.rs` and
-  `output.rs`), an `## Extending` README section and an xUnit conformance test.
-- The built-ins switch: each entry is its Rust crate plus a C# `Program.cs`
-  composing `Defaults`, shipped prebuilt with the CLI beside the helper.
-  `dotnet-public-api` leaves `pending`.
+  `Main` (reading the facts from the request, running the passes and writing the
+  extraction or a failure report), an `## Extending` README section and an xUnit
+  conformance test.
+- The read layer stays `dotnet-support`, in Rust: it builds the project, runs
+  the prebuilt helper in its own process and reports their failures. The runner
+  runs it, the engine applies conventions over facts, and the runner passes the
+  facts to the C# build, for the built-ins and for extensions that ask for their
+  facts as upstream facts.
+- The built-ins switch: each entry is its Rust crate (descriptor and read layer)
+  plus a C# `Program.cs` composing `Defaults` (the build), shipped prebuilt with
+  the CLI beside the helper. `dotnet-public-api` leaves `pending`.
 - The three built-ins require a .NET 10 runtime from this release, where the
   helper alone needed .NET SDK 8.0.100 or newer. Their READMEs and the changelog
   say so, and on a machine without it they fail with a report that names the
@@ -1657,9 +1684,10 @@ The owner's decisions on the open questions of earlier revisions:
     because a pull request's base judges its head in the reviewer's process; a
     convention is the extracted commit's own configuration, applied while
     extracting that commit, so it is in the extractor's position. Since decision
-    17, the engine evaluates hooks rather than each built-in's library, so tier
-    2 works the same beside a tier 3 extension in any language, and a team that
-    moves one convention into code keeps the others.
+    17, the engine evaluates hooks rather than each built-in's library, in a
+    worker process of its own under an extractor's memory ceiling and timeout,
+    so tier 2 works the same beside a tier 3 extension in any language, and a
+    team that moves one convention into code keeps the others.
 17. **Where each layer lives** (2026-12-17). An extractor reads, writes facts
     and builds. Read uses whatever reads the source most definitively: the
     ecosystem's toolchain if it exposes a documented, versioned model, otherwise
