@@ -2,7 +2,7 @@
 // renderer draws it, from where each block was to where it is (`captureGlide`, `playGlide`).
 import {createContext, use, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type RefObject} from 'react'
 import type {RendererClient} from '@githubnext/projections-renderer-sdk/client'
-import {captureGlide, playGlide, type GlideCapture} from '../scope-glide.js'
+import {captureGlide, playGlide, stopGlide, type GlideCapture} from '../scope-glide.js'
 
 /**
  * Subscribes to the host's switches between Changes and All as they arrive, before the renderer draws the new scope:
@@ -42,7 +42,12 @@ export function useScopeGlide(
   const pending = useRef(new Set<string>())
   useLayoutEffect(() => {
     motion.current = !reducedMotion
-  }, [reducedMotion])
+    if (!reducedMotion) return
+    // Reduced motion from now: what was measured lands at once, and a glide under way stops where the view puts it.
+    captured.current = undefined
+    waiting.current = undefined
+    if (root.current) stopGlide(root.current)
+  }, [reducedMotion, root])
   const switchListeners = useRef(new Set<() => void>())
   useEffect(
     () =>
@@ -64,6 +69,7 @@ export function useScopeGlide(
     const capture = waiting.current
     if (!capture || pending.current.size || !root.current) return
     waiting.current = undefined
+    if (!motion.current) return
     // Now, in the commit that draws the new scope, before it is painted: a frame later, one frame would show the new
     // view at rest before the glide drew it back where it was.
     playGlide(root.current, capture)
@@ -81,7 +87,9 @@ export function useScopeGlide(
         pending.current.add(part)
         return
       }
-      if (pending.current.delete(part)) play()
+      // Once every part this commit draws has said whether it is still drawing (layout effects, children first, run
+      // before the microtask), and still before the paint: one part done while a sibling starts waits for it.
+      if (pending.current.delete(part)) queueMicrotask(play)
     },
     [play],
   )

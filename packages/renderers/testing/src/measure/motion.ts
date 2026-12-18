@@ -5,7 +5,7 @@ import {motionBand} from '../constants.js'
 
 declare global {
   /** The recording under way in this renderer document, if one is. */
-  var projectionsMotion: {frames: MotionFrame[]; stop: () => void} | undefined
+  var projectionsMotion: {frames: MotionFrame[]; start: number; stop: () => void} | undefined
 }
 
 /**
@@ -55,7 +55,7 @@ export function motionStart(): void {
   }
   frames.push({ms: 0, items: drawnItems()})
   handle = requestAnimationFrame(record)
-  globalThis.projectionsMotion = {frames, stop: () => cancelAnimationFrame(handle)}
+  globalThis.projectionsMotion = {frames, start, stop: () => cancelAnimationFrame(handle)}
 }
 
 /** Ends the recording and returns its frames, the last drawn now; none when no recording was started. */
@@ -64,6 +64,7 @@ export function motionRead(): {frames: MotionFrame[]; viewport: {width: number; 
   globalThis.projectionsMotion = undefined
   recording?.stop()
   const frames = recording?.frames ?? []
-  if (recording) frames.push({ms: frames.at(-1)?.ms ?? 0, items: drawnItems()})
+  // Drawn now, however long after the last frame: a layout that held up the frames shows as the wait it was.
+  if (recording) frames.push({ms: performance.now() - recording.start, items: drawnItems()})
   return {frames, viewport: {width: innerWidth, height: innerHeight}}
 }

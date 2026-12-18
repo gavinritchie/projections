@@ -14,22 +14,55 @@ export interface PackingView {
 
 const mixed = (a: number, b: number, mix: number) => a + (b - a) * mix
 
+/** Where a circle is within its folder: its centre's offset and its radius, as shares of the folder's radius. */
+interface Within {
+  x: number
+  y: number
+  r: number
+}
+
+const within = (circle: Circle, folder: Circle): Within => ({
+  x: (circle.x - folder.x) / folder.r,
+  y: (circle.y - folder.y) / folder.r,
+  r: circle.r / folder.r,
+})
+
+const placed = (where: Within, folder: Circle) => ({
+  x: folder.x + where.x * folder.r,
+  y: folder.y + where.y * folder.r,
+  r: where.r * folder.r,
+})
+
 /**
  * The frame `mix` (0 to 1) of the way from `from` to `to`: a circle both draw moves and resizes between them, one only
- * `to` draws stands where it goes, fading in (`arrivalPresence`), and the view moves between theirs.
+ * `to` draws opens its room where it goes and fades in (`arrivalPresence`), and the view moves between theirs. A circle
+ * in a folder moves within it, where it sits in the folder moving from one packing's to the other's as the folder
+ * itself moves and grows, and one arriving opens in the folder as drawn: so each stays inside its folder throughout.
+ * Siblings that swap places pass over each other on the way, as cards do in the other renderers' moves.
  */
 export function morphPacking(from: PackingView, to: PackingView, mix: number): PackingView {
   const was = new Map(from.circles.map(circle => [circle.id, circle]))
+  const now = new Map(to.circles.map(circle => [circle.id, circle]))
+  // Parents before children, so a circle's folder is drawn before it.
+  const drawn = new Map<string, Circle>()
   const circles = to.circles.map(circle => {
     const old = was.get(circle.id)
-    if (!old) return {...circle, opacity: circle.opacity * arrivalPresence(mix, false)}
-    return {
-      ...circle,
-      x: mixed(old.x, circle.x, mix),
-      y: mixed(old.y, circle.y, mix),
-      r: mixed(old.r, circle.r, mix),
-      opacity: mixed(old.opacity, circle.opacity, mix),
+    const folder =
+      circle.parent === undefined ? undefined : {was: was.get(circle.parent), now: now.get(circle.parent), drawn: drawn.get(circle.parent)}
+    const opacity = old ? mixed(old.opacity, circle.opacity, mix) : circle.opacity * arrivalPresence(mix, false)
+    let place = old
+      ? {x: mixed(old.x, circle.x, mix), y: mixed(old.y, circle.y, mix), r: mixed(old.r, circle.r, mix)}
+      : {x: circle.x, y: circle.y, r: circle.r * mix}
+    // A circle whose folder is new to this packing moves on its own, as it was drawn outside it.
+    const stays = old === undefined || (folder?.was !== undefined && folder.was.r > 0)
+    if (folder?.now && folder.drawn && folder.now.r > 0 && stays) {
+      const end = within(circle, folder.now)
+      const start = old && folder.was ? within(old, folder.was) : {...end, r: 0}
+      place = placed({x: mixed(start.x, end.x, mix), y: mixed(start.y, end.y, mix), r: mixed(start.r, end.r, mix)}, folder.drawn)
     }
+    const moved = {...circle, ...place, opacity}
+    drawn.set(circle.id, moved)
+    return moved
   })
   const [a, b] = [from.view, to.view]
   const view = {
