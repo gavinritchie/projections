@@ -119,10 +119,9 @@ on a demonstrated gap ([option B](#option-b-post-processing-in-any-language)).
 
 **Decided**: the model, recorded in [decided](#decided). Its details are
 [open questions](#open-questions), ordered by the principles: local comparisons
-across installs and registry publishing (each with a proposed answer), trust on
-machines that aren't the code author's, references across extensions,
-expressions inside an extension's options, the bundled set, the protocol's
-transport and renderers.
+across installs and trust on machines that aren't the code author's (each with a
+proposed answer), references across extensions, expressions inside an
+extension's options, the bundled set, the protocol's transport and renderers.
 
 ## Integrations as extensions
 
@@ -853,9 +852,23 @@ still read (see [lenient decoding](#the-rule)).
 ### Per ecosystem
 
 Registry ownership and approval are deferred: the owner is settling them, and
-not this week. For extensions this decides whether they can be installed at all,
-so it's also an [open question](#open-questions), with a proposed answer. Until
-then every SDK ships through release assets and Git tags, npm included, and each
+not this week. It isn't a design question: having an SDK per significant
+ecosystem already meant publishing pipelines for each registry, and extensions
+use the same ones. It's operational work to schedule, registry by registry:
+
+- **The pipeline**: a `publish-<registry>.yml` per registry, with trusted
+  publishing where the registry offers it.
+- **Ownership**: the namespace for each registry
+  ([extension names](#extension-names)), owned by accounts the project controls.
+- **Security hardening**: provenance and attestations where the registry
+  supports them, the release environment's protections, and who can approve a
+  publish.
+
+A built-in moves out once its extension can be installed from its registry;
+until then it stays bundled, running through the protocol in process with its
+own version, so no team loses an integration it can't install. npm comes first,
+since Prisma is the prototype, and NuGet next, for phase 1. Until then every SDK
+ships through release assets and Git tags, npm included, and each
 `publish-<registry>.yml` stays inert. NuGet and Maven have no workable
 dependency-by-URL path, so their interim channel is a release asset that a team
 adds as a local source: clumsier for CI caches and teams, and the reason they
@@ -1887,17 +1900,21 @@ to accept or change.
   don't own. Whether those surfaces read only published artifacts, extract in an
   isolated runner, or refuse extensions is to be decided.
 
-- **Registry publishing** (whether extensions can be installed at all). Registry
-  ownership and approval are [deferred](#per-ecosystem). npm can install an
-  extension from a release asset by URL, but NuGet and Maven have no workable
-  path, so a .NET or Java extension can't be a normal dependency until its
-  registry is approved.
-
-  _Proposed:_ a built-in moves out only once its ecosystem's registry is
-  approved and the extension is published there. Until then it stays bundled,
-  running through the protocol in process with its own version, so no team loses
-  an integration it can't install. npm goes first, since it has the fewest steps
-  to approval and Prisma is the prototype; NuGet next, for phase 1.
+  _Proposed:_
+  - **A fork's pull request in CI** runs extensions in the same job as its
+    tests, which already runs the fork's code under the CI provider's
+    restrictions for forks (on GitHub Actions, a read-only token and no
+    secrets). Projections adds no exposure that job doesn't already have, so it
+    needs nothing new. The consumer that compares artifacts and comments on the
+    pull request, which runs with write access, never runs an extension: it only
+    reads artifacts, as [the invariant](../../../CONTRIBUTING.md#invariants)
+    already requires.
+  - **Hosted views** read only artifacts the repository's own CI published, and
+    never run an extension.
+  - **A service that must extract someone else's repository** does it in a
+    disposable, isolated runner with no credentials and no network beyond the
+    package registries its install needs, treating extensions like any other
+    code from that repository. Without such a runner, it doesn't extract.
 
 - **References across extensions** (correctness). An item one extension returns
   may refer to another's: a Deployment running an image a Dockerfile builds, a
