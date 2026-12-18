@@ -346,14 +346,11 @@ the canvas:
   (for example, where a component runs).
 
 In **Diff**, cards list only changes not shown inline. A list or object with one
-or two edits shows each place by its path with its old and new values
-(`payload[5].type: string → number`, `payload.Payment.API: → int OrderId`). One
-with more edits, or a generated value's basis, is only named
-(`capabilityModules changed`); beyond two such fields the rest are counted
-(`2 more fields changed`), and the details panel shows them. A field is named by
-its key exactly as written, in the code font (`testTokens`,
-`payload in Payment.API`), never lowercased or split into words. Long values
-keep the changed part and replace the rest with `…`.
+or two edits shows each by path with old and new values
+(`payload.Payment.API: → int OrderId`); more, or a generated value's basis, is
+named (`capabilityModules changed`), and past two such fields counted. Fields
+are named by their key as written, in code (`testTokens`). Long values keep the
+changed part and replace the rest with `…`.
 
 The target card shows relationship changes by source
 (`← webfrontend (waits for) conditional`). Only multiple kinds between the same
