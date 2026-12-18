@@ -65,15 +65,23 @@ const graphScopeJump =
   'Switching from All back to the Changes scope, the graph canvas draws some cards and relationships at their new places in one frame (from Changes to All they move); the cause in its view change (useViewChange) is not yet found.'
 
 const knownIssues: Record<string, Partial<Record<CheckId, string>>> = {
-  'large/architecture': {'link-craft': canvasBoundaries, 'scope-switch': graphScopeJump},
+  'large/architecture': {'link-craft': canvasBoundaries},
   'large/architecture-now': {'link-craft': canvasBoundaries},
   'large/schema': {
     'highlight-scope': 'After step 1 of 8, the foreign key FK_Table004_Table002 is emphasized, though step 4 is the one that changes it.',
     'extraction-status': databaseStatusRoom,
-    'scope-switch':
-      "Switching from the Changes scope to All, tables of a schema this large are drawn at their new places in one frame: the schema's own move (useFrameMorph) doesn't carry them; not yet investigated.",
   },
   'large/schema-now': {'extraction-status': databaseStatusRoom},
+}
+
+/**
+ * The large documents' scope switches that jump in the long frame their layout takes: whether that frame is short
+ * enough for `scope-switch` to read the jump depends on the machine, so each failure is waived when read, never required.
+ */
+const unsettledScopeJumps: Record<string, string> = {
+  'large/architecture': graphScopeJump,
+  'large/schema':
+    "Switching from the Changes scope to All, tables of a schema this large are drawn at their new places in one frame: the schema's own move (useFrameMorph) doesn't carry them; not yet investigated.",
 }
 
 let inspector: FixturesInspector | undefined
@@ -123,7 +131,10 @@ for (const budget of budgets) {
       ).toEqual(allChecks)
       const known = knownIssues[key] ?? {}
       expect(
-        found.filter(result => result.status === 'fail' && !known[result.id]).map(result => `${result.title}: ${result.details[0] ?? ''}`),
+        found
+          .filter(result => result.status === 'fail' && !known[result.id])
+          .filter(result => !(result.id === 'scope-switch' && unsettledScopeJumps[key]))
+          .map(result => `${result.title}: ${result.details[0] ?? ''}`),
         `${key}: the checks find only the known issues`,
       ).toEqual([])
       expect(

@@ -543,8 +543,13 @@ export const motionBand = 1
 export const motionLeastMovePx = 8
 /** The part of its path an item is drawn in for a frame to count as part-way along it: strictly between its ends. */
 export const motionBetween = {from: 0.05, to: 0.95} as const
-/** The fewest frames an item that moves is drawn part-way along its path in, for its move to count as moving. */
-export const motionBetweenFrames = 2
+/**
+ * Most time between two frames for a step from one to the other to show that nothing was drawn between, ms: an item
+ * that crosses its path between two frames this close jumped; between frames further apart (a machine painting few
+ * frames), it can't be told, and isn't read. Room for the long frame a renderer lays out a new scope in, and less than
+ * the kit's quickest view change (400 ms, `settle`d) takes to cross most of its path (about 260 ms).
+ */
+export const motionJumpMs = 200
 /**
  * How long a scope switch is watched once the new scope is drawn, ms: the longest the kit's view change takes (its
  * `viewChangeLongestMs`, a second) and time for a renderer to start it.

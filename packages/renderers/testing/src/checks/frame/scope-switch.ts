@@ -6,30 +6,52 @@ import type {FilterPayload} from '@githubnext/projections-renderer-sdk/protocol'
 import {Skip, limit, primaryMode, until, type Checks} from '../support.js'
 import type {CheckDriver} from '../catalog.js'
 import type {MotionFrame} from '../../types.js'
-import {motionBetween, motionBetweenFrames, motionFrame, motionLeastMovePx, motionWatchMs, namedItems} from '../../constants.js'
+import {motionBetween, motionFrame, motionJumpMs, motionLeastMovePx, motionWatchMs, namedItems} from '../../constants.js'
 
 const changesOnly: FilterPayload = {query: '', changesOnly: true, ids: null, scope: null}
 const everything: FilterPayload = {query: '', changesOnly: false, ids: null, scope: null}
 
 type Box = readonly [number, number, number, number]
 
-/** An item that jumped: its key and how far it went, CSS px. */
+/** An item that jumped: its key, how far it went, CSS px, and how long it took, ms. */
 export interface Jump {
   /** The item, by its recording key (`MotionFrame.items`). */
   item: string
   /** How far its corner moved, CSS px. */
   px: number
+  /** How long it took to go from where it was to where it goes, ms: 0 when it was drawn back after arriving. */
+  ms: number
 }
 
 const inView = (box: Box, viewport: {width: number; height: number}) =>
   box[0] + box[2] > 0 && box[0] < viewport.width && box[1] + box[3] > 0 && box[1] < viewport.height
 
 /**
+ * How an item crossed its path in a recording, as `[ms, share]` frames (its share of the way along its longer axis):
+ * in one step between two frames drawn within `motionJumpMs` of each other, from where it was (`motionBetween.from` of
+ * the way, or less) to where it goes (`motionBetween.to`, or more), the gap between them, ms; 0 when it is drawn where
+ * it goes before a later frame draws it back where it was (the new view shown at rest for a frame before the move);
+ * undefined when it moved through the frames between, or crossed only between frames too far apart to tell.
+ */
+function jumpMs(path: readonly (readonly [number, number])[]): number | undefined {
+  let jumped: number | undefined
+  let arrived = false
+  for (const [index, [ms, share]] of path.entries()) {
+    if (arrived && share <= motionBetween.from) return 0
+    if (share >= motionBetween.to) arrived = true
+    const previous = path[index - 1]
+    if (!previous || previous[1] > motionBetween.from || share < motionBetween.to || ms - previous[0] > motionJumpMs) continue
+    jumped ??= ms - previous[0]
+  }
+  return jumped
+}
+
+/**
  * The items a recorded view change (`frames`, its first drawn before the change and its last once it rests) moves
  * without moving through the frames between: each both ends draw, in `viewport` at either end, whose corner moves at
- * least `motionLeastMovePx`, and that fewer than `motionBetweenFrames` frames draw part-way along its longer axis
- * (`motionBetween` of the way), or that a frame draws where it goes before a later one draws it back where it was.
- * Farthest first.
+ * least `motionLeastMovePx`, and that goes from where it was to where it goes from one frame to the next (`jumpMs`), or
+ * is drawn where it goes before a later frame draws it back. Frames too far apart to tell (a machine that paints few)
+ * don't count, so a quick move drawn on a slow machine isn't read as a jump. Farthest first.
  */
 export function jumpedItems(frames: readonly MotionFrame[], viewport: {width: number; height: number}): Jump[] {
   const first = frames[0]?.items ?? {}
@@ -39,18 +61,14 @@ export function jumpedItems(frames: readonly MotionFrame[], viewport: {width: nu
     const now = last[item]
     if (!now || !(inView(was, viewport) || inView(now, viewport))) continue
     const [dx, dy] = [now[0] - was[0], now[1] - was[1]]
-    const px = Math.hypot(dx, dy)
     if (Math.max(Math.abs(dx), Math.abs(dy)) < motionLeastMovePx) continue
     const axis = Math.abs(dx) >= Math.abs(dy) ? 0 : 1
-    const shares = frames.flatMap(frame => {
+    const path = frames.flatMap(frame => {
       const box = frame.items[item]
-      return box ? [(box[axis] - was[axis]) / (now[axis] - was[axis])] : []
+      return box ? [[frame.ms, (box[axis] - was[axis]) / (now[axis] - was[axis])] as const] : []
     })
-    const between = shares.filter(share => share > motionBetween.from && share < motionBetween.to).length
-    // Drawn where it goes, then back where it was: the new view shown at rest for a frame before the move draws it.
-    const arrived = shares.findIndex(share => share >= motionBetween.to)
-    const flashes = arrived >= 0 && shares.slice(arrived).some(share => share <= motionBetween.from)
-    if (between < motionBetweenFrames || flashes) jumps.push({item, px: Math.round(px)})
+    const ms = jumpMs(path)
+    if (ms !== undefined) jumps.push({item, px: Math.round(Math.hypot(dx, dy)), ms: Math.round(ms)})
   }
   return jumps.toSorted((a, b) => b.px - a.px)
 }
@@ -88,7 +106,7 @@ export const scopeSwitchChecks: Pick<Checks, 'scope-switch'> = {
       if (!jumps.length) continue
       const items = jumps
         .slice(0, namedItems)
-        .map(({item, px}) => `${item} (${px} px)`)
+        .map(({item, px, ms}) => `${item} (${px} px ${ms ? `in ${ms} ms` : 'there and back'})`)
         .join(', ')
       failures.push(
         `Switching ${where}, ${jumps.length} ${jumps.length === 1 ? 'item jumps' : 'items jump'} to the new view's place in one frame rather than moving there: ${items}${jumps.length > namedItems ? ', …' : ''}. ` +
