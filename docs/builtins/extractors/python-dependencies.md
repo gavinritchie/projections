@@ -42,6 +42,8 @@ It covers Python packages only. For Node use
   `[tool.poetry]` dependencies, groups and extras, and PDM's and uv's
   development dependencies. For a uv workspace, every member
   `[tool.uv.workspace]` selects.
+- Each project's `requires-python` (or Poetry's `python` constraint) and its
+  `[build-system]` table: `build-backend` and the `requires` building it needs.
 - One lockfile: `uv.lock` (version 1), `poetry.lock` (lock-version 1.x or 2.x)
   or `pdm.lock` (lock_version 4.x).
 - Without a lockfile, pinned requirements files: `requirements*.txt` and
@@ -52,12 +54,14 @@ The manager is chosen from `inputs.manager`, then the lockfile present (or, with
 several, the manager the root `pyproject.toml` configures), then requirements
 files. Nothing is installed or executed.
 
-Each project becomes a `project` entity, and each package it reaches a `package`
-with its `version`. Declared dependencies become typed edges—`dependencies`, an
-extra's `optionalDependencies`, a group's `devDependencies`—recording the
-declared specifier and the resolved version. Because entity IDs exclude
-versions, an upgrade appears as a single modified package rather than a removal
-and an addition.
+Each project becomes a `project` entity, with the Python versions it supports
+(`requiresPython`), its build backend (`buildBackend`) and its build
+requirements (`buildRequires`) as fields, and each package it reaches a
+`package` with its `version`. Declared dependencies become typed
+edges—`dependencies`, an extra's `optionalDependencies`, a group's
+`devDependencies`—recording the declared specifier and the resolved version.
+Because entity IDs exclude versions, an upgrade appears as a single modified
+package rather than a removal and an addition.
 
 ## Options
 
@@ -71,6 +75,20 @@ and an addition.
 
 <!-- end generated: inputs -->
 
+## Extending it with your conventions
+
+The built-in is composable: it is composed from the public
+[`python-packages`](../../../packages/extractors/python-packages/README.md)
+library. When your packages follow conventions your package manager knows
+nothing about, such as the private index your own packages are served from, or
+the team that owns each workspace member, recorded in a `[tool.<team>]` table of
+its `pyproject.toml`, add them as a pass after the graph is drawn: it can read
+each project's whole `pyproject.toml` and the locked package behind each
+package. You write this in a small typed program, run as a custom extractor,
+without forking the built-in; it keeps every project, package and relationship
+the built-in draws, under the same IDs. See
+[Extending](../../../packages/extractors/python-dependencies/README.md#extending).
+
 ## What a comparison shows
 
 - **Added or removed packages** — a new dependency with everything it pulls in,
@@ -79,6 +97,10 @@ and an addition.
   [`dependencies`](../renderers/graph.md) renderer labels each by which version
   component moved (`Major upgrade`, `Patch downgrade`), and the summary bar
   groups them into clickable filters, plus how many direct dependencies changed.
+- **Python and build changes** shown as a modified project, each changed field
+  with its old and new value: `requiresPython` raised from `>=3.11` to
+  `>=3.11.5`, a `buildBackend` switched from `hatchling.build` to
+  `setuptools.build_meta`, or a build requirement added to `buildRequires`.
 - **Declaration changes**, such as moving a dependency into a dependency group,
   adding an extra, or widening a specifier from `>=1.2` to `>=1.3`.
 
@@ -119,6 +141,9 @@ packages") to keep the diff focused; toggle **All packages** to expand them.
   `metadata.skipped`.
 - `poetry.lock` and `pdm.lock` don't record which of several locked copies of a
   name a dependency uses, so a dependency on such a name points at every copy.
+- Build requirements are recorded as the project's `buildRequires` field, not
+  resolved as packages: no lockfile pins them, so the graph doesn't show what
+  they pull in.
 - Poetry and PDM path dependencies are packages, not projects; only uv
   workspaces have several projects.
 - Because it reads lockfiles rather than querying an index, it doesn't include
@@ -146,7 +171,9 @@ each lockfile's reading rules and the extraction model.
 
 ## Build your own
 
-Consider writing a custom extractor when lockfiles don't capture what you need:
+To add your conventions to this graph, extend the built-in (see
+[above](#extending-it-with-your-conventions)). Consider writing a custom
+extractor of your own when lockfiles don't capture what you need:
 
 - **Other tools or layouts**, such as Pipenv's `Pipfile.lock`, Conda
   environments, or Pants and Bazel build graphs.

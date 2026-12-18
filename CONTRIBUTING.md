@@ -125,12 +125,12 @@ When iterating, run the fastest checks first and widen gradually: start with
 of what changed), run `tools build <workspace>` if a test needs built output,
 run the narrowest test with `tools test <target> --filter <name>`, and only then
 run `tools check --affected`, `tools test --affected`, and full `npm run check`.
-Catching a compile error in `--fast` takes seconds instead of burning minutes—or
-waiting for a build slot on a shared machine—in a full build or test run. Keep
-strict error, cancellation, geometry, progress, and input-validation assertions
-intact. Treat every failure as evidence to diagnose, never as a reason to
-stretch a deadline, drop a frame, swap in a fixture for an enabled native test,
-or silently return an empty model.
+Before pushing, run
+[contributor preflight](tools/cli/README.md#contributor-preflight). Keep strict
+error, cancellation, geometry, progress, and input-validation assertions intact.
+Treat every failure as evidence to diagnose, never as a reason to stretch a
+deadline, drop a frame, swap in a fixture for an enabled native test, or
+silently return an empty model.
 
 ### Faster local builds (optional)
 
@@ -176,13 +176,13 @@ outputs from a cache populated on pushes to `main`.
   policy and digest-parity check described in
   [runner coverage](docs/maintainers/runner-coverage.md).
 - **Windows** splits work across three jobs: `windows` runs the Rust suites
-  natively (including Job Object supervision of extractor process trees),
-  `windows-node` runs every Node suite, the installed-package proof, and
-  file-system checks, and `windows-integration` runs the CLI browser suite, a
-  renderer smoke test and the GitHub Action end to end in one job and the VS
-  Code extension in VS Code in another.
-- **macOS** splits its composite action into two parallel jobs (Rust suites and
-  everything else) and also runs the renderers in WebKit.
+  natively in two nextest slices (including Job Object supervision of extractor
+  process trees), `windows-node` runs every Node suite, the installed-package
+  proof, and file-system checks, and `windows-integration` runs the CLI browser
+  suite, a renderer smoke test and the GitHub Action end to end in one job and
+  the VS Code extension in VS Code in another.
+- **macOS** runs the Rust suites in two nextest slices and everything else in a
+  third job, and also runs the renderers in WebKit.
 
 Tests that can't run on a given platform are skipped or ignored with an explicit
 reason, and the release workflow runs `npm run test:binary` on every platform.
@@ -268,9 +268,9 @@ To run everything on a pull request, add the `ci:full` label, then push or
 re-run the workflow so the plan sees it (**Run workflow** runs everything too).
 
 `ci-ok`, the single required check, passes when `changes` succeeds and every
-other job passes or is skipped by the plan. A merge group in the
-[merge queue](docs/maintainers/ci-plan.md#the-merge-queue) runs the `queue` jobs
-alone, a fast subset. `dollarlint` runs on every change, outside the plan.
+other job passes or is skipped by the plan; `dollarlint` and `release-fragments`
+run on every change. Pull requests merge into `main` directly, with no merge
+queue, once their checks pass, and `main` then runs everything.
 
 ### Schemas for data files
 
@@ -333,15 +333,15 @@ repository.
 
 ## Invariants
 
-Every change must uphold these rules (you can print them anytime with
-`npm run tools -- context`):
+Every change must uphold these rules (`npm run tools -- context` prints them):
 
 - One Rust semantic implementation (the Engine) serves both native and Wasm
   hosts; never add a JavaScript semantic fallback.
 - Collection, acquisition, semantic processing (validation, matching, hashing),
   and presentation remain separate.
-- Extractor toolchains are optional. Anything that renders CI artifacts consumes
-  them as data and never executes repository extractors.
+- Extractor toolchains are optional. A CI job projects only its own commit;
+  consumers render and compare its artifacts as data, never extracting another
+  commit or running repository extractors ([AGENTS.md](AGENTS.md#invariants)).
 - Browser-safe packages (schemas, renderers, host, host-vscode) never import
   Node execution, authentication, extractors, or host-specific UI dependencies,
   and nothing depends on a design system (`npm run check:boundaries`).
@@ -349,9 +349,9 @@ Every change must uphold these rules (you can print them anytime with
   built-in renderers, hosts, Inspector, then the VS Code extension and CLI. A
   workspace may only import first-party packages it declares, and never reach
   into another workspace's shipped `src/` by path (see the layer table in
-  `.github/projections/workspace-dependencies.rules.yaml`).
-- First-party extractors, comparators, and renderers use the same public SDKs as
-  third parties.
+  `.github/projections/workspace-dependencies/rules.yaml`).
+- First-party extractors, comparators and renderers use the same public SDKs as
+  anyone; [built-ins are decomposable](docs/design/decomposable-built-ins.md).
 - Lifecycles in the hosts and integrations are modeled as explicit state
   machines (`packages/machine`), each backed by an `explore` test;
   `npm run check:machines` keeps implicit state from creeping back in.
@@ -547,9 +547,11 @@ Node execution, authentication, or host-specific UI dependencies.
 
 Follow [runner and extractor guidance](docs/runner.md) and the language-neutral
 examples when building new extractors; supported-domain extractors shouldn't
-need their names added to the Engine. Keep fixtures synthetic and reproducible—
-never commit credentials, private source, captured private artifacts, or machine
-state—and keep generated build output out of source changes.
+need their names added to the Engine. To add a built-in extractor, read
+[contribute a built-in extractor](docs/guides/contribute-a-built-in-extractor.md)
+first. Keep fixtures synthetic and reproducible— never commit credentials,
+private source, captured private artifacts, or machine state—and keep generated
+build output out of source changes.
 
 When opening a pull request, describe what behavior changed, its limits, and the
 evidence backing it. Update affected docs, include regression tests for fixes,

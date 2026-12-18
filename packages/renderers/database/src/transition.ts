@@ -14,7 +14,7 @@ import type {SchemaLayout, SchemaModel} from './schema.js'
 import {fader} from './fading.js'
 import type {SchemaFrame} from './frame.js'
 import {selfLoopRoom, stageLinkShapes} from './links.js'
-import {fades, stagedModels, tagOrder} from './stages.js'
+import {drawnParts, fades, stagedModels, tagOrder} from './stages.js'
 import {frameTables, frameTags, type Placed, type Staged} from './interpolate.js'
 import {frameLinks} from './interpolate-links.js'
 
@@ -56,8 +56,9 @@ export function createDatabaseTransition(
   options: DatabaseTransitionOptions,
 ): DatabaseTransition {
   const showLinks = options.links ?? true
-  const timeline = createStagedTimeline(model, schedule)
-  const {rows, states, models, owner} = stagedModels(model, timeline)
+  // Stages don't depend on the steps' windows: lay them out first, then time each step by the rows it adds and removes.
+  const {rows, states, models, owner} = stagedModels(model, createStagedTimeline(model, schedule))
+  const timeline = createStagedTimeline(model, schedule, {parts: drawnParts(models)})
   const layouts = layoutStates(models, options.available, showLinks, options.measure, options.chrome, card => ({
     status: rows.has(card) ? statusParts(rows.get(card)!).map(part => part.label) : [],
   }))
@@ -76,7 +77,7 @@ export function createDatabaseTransition(
       ),
     ]),
   )
-  const staged: Staged = {...faded, timeline, rows, states, models, layouts, owner, last, mode, shapes, tagIds, tagFade}
+  const staged: Staged = {...faded, timeline, rows, states, models, layouts, owner, last, mode, shapes, morphs: new Map(), tagIds, tagFade}
 
   const selfLinks = faded.linkKeys.some(key => {
     const link = models.map(stage => stage.links.find(item => item.key === key)).find(Boolean)!

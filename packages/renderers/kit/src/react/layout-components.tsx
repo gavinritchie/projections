@@ -23,7 +23,14 @@ import {mixedChange, type ChangeClassification} from '../emphasis.js'
 import {cardMarks} from './card-marks.js'
 import {GridBand, GridFoldCard, GridFoldsProvider, useGridFolds, useGridSlot} from './grid-folds.js'
 import {DrawnContext, useDrawnCard, useDrawnGroup} from './drawn-report.js'
+import {flushClass, GroupBody} from './group-body.js'
 import type {TextFont} from './type.js'
+import {titleClass} from './card-title.js'
+import {foldedRowHeightEm} from '../constants/react.js'
+import {aliasesMark} from './aliases-mark.js'
+
+/** The status a member's region says: renamed where it was renamed, else its change's status. */
+const statusOf = (change: {renamed?: boolean | undefined; status: Status}) => (change.renamed ? 'renamed' : change.status)
 
 interface StatusChange {
   status: Status
@@ -61,7 +68,10 @@ export interface GroupProps {
    * group holds before reading. Give every group of a view one, or none.
    */
   icon?: IconName | undefined
-  /** Secondary text after the title, muted: a qualifier such as a source or a kind. */
+  /**
+   * Secondary text after the title, muted: a qualifier such as a source or a kind. Text wraps between its words beside
+   * the title where the band is too narrow for it on one line (the wrap-before-truncating rule), never cut short.
+   */
   meta?: ReactNode
   /**
    * How many items the group lists, shown muted after the title (before any `meta`), counted from the entries its rows
@@ -98,13 +108,19 @@ export interface GroupProps {
   /** Inline style, such as custom properties the body reads. */
   style?: CSSProperties
   /**
-   * Inset the body by the kit's standard inset, the header band's own, so prose, chips or a list line up with the title.
-   * By default the body is flush with the group's sides, as a table's rows are.
+   * Inset the body as one block by the kit's standard inset, the header band's own, so prose, chips or a list line up
+   * with the title.
    */
   padded?: boolean
   /**
-   * The body: a table, list or rows, which reach the group's sides under its header band; a card grid, and cards or
-   * groups straight in it or stacked, keep its inset.
+   * The body is the renderer's own rows, which pad their cells and reach the group's sides under its header band, as a
+   * kit table's do. By default only a kit table or fold runs edge to edge, and other content keeps the band's inset.
+   */
+  flush?: boolean
+  /**
+   * The body. A kit table (`DataTable`) or fold reaches the group's sides under its header band; cards and groups
+   * straight in it or stacked keep the band's inset from its edge, and so does anything else (a card grid, a matrix,
+   * prose), unless the group is `flush`.
    */
   children: ReactNode
 }
@@ -115,11 +131,12 @@ export interface GroupProps {
  * `actions` and, in a comparison, the item's `change` in words at its end; a group marked removed in the diff strikes
  * its title through. With `id` the group presents a selectable item, ringed by the SDK over its own edge, and its title
  * is the button that selects it.
- * The body is flush with the group's sides, so a table's rows run edge to edge, under the group's paint so its ring
- * stays whole over them; the group clips them to its corners. `padded` insets it instead, by the header band's inset,
- * for content that isn't a table. Cards and groups in the body, straight in it or stacked (`Stack`), keep that inset
- * from the group's edge, as a card grid does, so their edges and rings never lie against the group's: a group may hold
- * groups (a chart's components, a service's methods) and cards without CSS of its own.
+ * A table in the body is flush with the group's sides, so its rows run edge to edge, under the group's paint so its
+ * ring stays whole over them; the group clips them to its corners. Folds run across it too. Everything else keeps the
+ * header band's inset from the group's edge: cards and groups, straight in the body or stacked (`Stack`), so their edges
+ * and rings never lie against the group's, and bare content (a matrix, a list, words), so it never touches it. A group
+ * may hold groups (a chart's components, a service's methods), cards and content without CSS of its own. `padded`
+ * insets the body as one block instead; `flush` runs a renderer's own rows, which pad their cells, edge to edge.
  */
 export function Group({
   title,
@@ -139,6 +156,7 @@ export function Group({
   className,
   style,
   padded = false,
+  flush = false,
   children,
 }: GroupProps) {
   const change = statusRoomFor(given, useComparing())
@@ -147,13 +165,15 @@ export function Group({
   const code = titleFont === 'code' ? identifierAttributes : {}
   const marks = mark !== undefined ? changeMark(mark) : {}
   useDrawnGroup({id, change, mark, holdsChanges})
-  // A text title shows whole as the tooltip of a title that truncates.
+  // The wrap-before-truncating rule: a text title wraps between its words (`BreakableText`), the band growing to hold
+  // its lines, and only a word longer than the band is cut, whole in the title's tooltip. Text meta wraps so too.
   const text = typeof title === 'string' ? title : undefined
-  const label = join('pk-group-label', 'pk-label', 'pk-truncate', marks['data-change'] !== undefined && 'pk-diff-text')
+  const shown = breakable(title)
+  const label = join('pk-group-label', 'pk-label', marks['data-change'] !== undefined && 'pk-diff-text')
   const selectable = useSelectable()
   return (
     <section
-      className={join('pk-group', holdsChanges && 'pk-holds-changes', className)}
+      className={join('pk-group', flushClass(flush), holdsChanges && 'pk-holds-changes', className)}
       aria-labelledby={heading}
       data-entity-id={id}
       {...groupCountAttributes(count)}
@@ -163,28 +183,33 @@ export function Group({
     >
       <header className="pk-group-header" {...surfaceMark('band')}>
         <Heading className="pk-group-title pk-type-heading" id={heading}>
-          {/* The icon sits in a line of its own, so it shares the title's baseline in every engine. */}
-          {icon !== undefined && (
-            <span className="pk-group-icon">
-              <Icon name={icon} />
-            </span>
-          )}
-          {id !== undefined && onSelect && selectable ? (
-            <button type="button" className={label} {...code} title={text} aria-pressed={selected} onClick={() => onSelect(id)}>
-              {title}
-            </button>
-          ) : (
-            <span className={label} {...code} title={text}>
-              {title}
-            </span>
-          )}
+          {/* The icon and the title stay on one line together, the title wrapping beside the icon (layout.css). */}
+          <span className="pk-group-name">
+            {/* The icon sits in a line of its own, so it shares the title's baseline in every engine. */}
+            {icon !== undefined && (
+              <span className="pk-group-icon">
+                <Icon name={icon} />
+              </span>
+            )}
+            {id !== undefined && onSelect && selectable ? (
+              <button type="button" className={label} {...code} title={text} aria-pressed={selected} onClick={() => onSelect(id)}>
+                {shown}
+              </button>
+            ) : (
+              <span className={label} {...code} title={text}>
+                {shown}
+              </span>
+            )}
+          </span>
           <GroupCountLabel count={count} />
-          {meta !== undefined && <span className="pk-group-meta pk-label">{meta}</span>}
+          {meta !== undefined && <span className="pk-group-meta pk-label">{breakable(meta)}</span>}
         </Heading>
         {actions !== undefined && <div className="pk-group-actions">{actions}</div>}
         {change && <ChangeStatus className="pk-group-status" change={change} emphasis={emphasis} />}
       </header>
-      {padded ? <div className="pk-group-body">{children}</div> : children}
+      <GroupBody padded={padded} flush={flush}>
+        {children}
+      </GroupBody>
     </section>
   )
 }
@@ -210,6 +235,13 @@ export function CardGrid({children, label}: {children: ReactNode; label?: string
 export interface EntityCardProps {
   /** The selection ID: the card's `data-entity-id`. */
   id: string
+  /**
+   * The other selection IDs the card presents besides its own (its `data-entity-aliases`, the SDK's
+   * `entityAliasesAttribute`), as a graph card's `aliases` does: a card that stands for more than one entity or
+   * relationship. The host's hover, selection and filter of an alias find the card, and the renderer checks count the
+   * aliases as drawn by it; what the card reports (a click) is still its own `id`.
+   */
+  aliases?: readonly string[] | undefined
   /**
    * The entity's name, as text or as a `ValueChange` in the diff: the card's `title`, which leads it. Text wraps only
    * between its words (`BreakableText`), a word too long for the card cut with an ellipsis.
@@ -276,6 +308,7 @@ export interface EntityCardProps {
  */
 export function EntityCard({
   id,
+  aliases,
   label,
   titleFont = 'text',
   kind,
@@ -302,10 +335,7 @@ export function EntityCard({
   const style = {'--emphasis': emphasis, ...(presence < 1 ? {opacity: presence, visibility: presence > 0 ? 'visible' : 'hidden'} : {})}
   const name = (
     <NameLine>
-      <span
-        className={join('pk-entity-card-label pk-type-title', mark !== undefined && 'pk-diff-text')}
-        {...(titleFont === 'code' ? identifierAttributes : {})}
-      >
+      <span className={titleClass(titleFont, mark !== undefined)} {...(titleFont === 'code' ? identifierAttributes : {})}>
         {breakable(label)}
       </span>
     </NameLine>
@@ -328,12 +358,13 @@ export function EntityCard({
         holdsChanges && 'pk-holds-changes',
       )}
       data-entity-id={id}
+      {...aliasesMark(aliases)}
       data-projections-unit=""
       {...surfaceMark('card')}
       {...listedMark()}
       {...place?.slot}
       hidden={folded}
-      data-status={mark === undefined && change && region !== undefined ? (change.renamed ? 'renamed' : change.status) : undefined}
+      data-status={mark === undefined && change && region !== undefined ? statusOf(change) : undefined}
       {...(region !== undefined ? changeMark(region) : {})}
       {...cardMemberMark(mark, pane)}
       style={style as CSSProperties}
@@ -415,7 +446,7 @@ export function RelationshipItem({
   const selectControl = useSelectControl()
   const style = {
     ...(mark !== undefined ? {'--emphasis': emphasis} : {}),
-    ...(presence < 1 ? {opacity: presence, maxHeight: `${1.5 * presence}em`} : {}),
+    ...(presence < 1 ? {opacity: presence, maxHeight: `${foldedRowHeightEm * presence}em`} : {}),
   }
   return (
     <li

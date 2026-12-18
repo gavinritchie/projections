@@ -1,28 +1,27 @@
 //! Executed .NET service registrations and the constructor graph they compose,
 //! read from the application's host or an explicit factory.
 //!
-//! Shares the .NET helper in `../dotnet-support`.
+//! The built-in is composable (see docs/design/decomposable-built-ins.md):
+//! everything it extracts is the public `projections-extractor-dotnet-services`
+//! library, and its extraction is that library's default composition,
+//! `collect(cx, defaults())`, as a custom extractor that composes its own
+//! conventions on top runs it. This crate only describes it.
 
 use anyhow::Result;
-use projections_extractor_dotnet_support::Contract;
+use projections_extractor_dotnet_services::{SCHEMA, collect as compose, defaults};
 use projections_extractor_sdk::{Context, Descriptor, Trust};
 use serde_json::{Value, json};
 
-pub const ID: &str = "dotnet-di";
+pub use projections_extractor_dotnet_services::{VOCABULARY, host_setting};
 
-const CONTRACT: Contract = Contract {
-    id: ID,
-    schema: "architecture/v0",
-    composition: true,
-    validate,
-};
+pub const ID: &str = "dotnet-di";
 
 pub fn descriptor() -> Descriptor {
     Descriptor {
         id: ID,
         title: ".NET dependency injection",
         description: "Executed .NET service registrations and the constructor graph they compose",
-        schema: "architecture/v0",
+        schema: SCHEMA,
         renderer: "dependency-injection",
         trust: Trust::WhenExecutingTools,
         access: projections_extractor_sdk::Access::Checkout,
@@ -33,6 +32,7 @@ pub fn descriptor() -> Descriptor {
             "factoryType": "Optional factory type full name; default the application's host",
             "factoryMethod": "Optional static factory method",
             "environment": "Context environment; default Development",
+            "appConfiguration": "Object of placeholder configuration values (key to string) the application requires to build its host, which is never started; the lowest-priority configuration source, so the application's own settings win",
             "dotnet": "The dotnet executable path, not a shell command; default dotnet on PATH",
             "snapshot": "Pre-exported DI state",
         }),
@@ -43,7 +43,7 @@ pub fn descriptor() -> Descriptor {
 }
 
 pub fn requires_trust(inputs: &Value) -> bool {
-    projections_extractor_dotnet_support::requires_trust(inputs)
+    projections_extractor_dotnet_services::requires_trust(inputs)
 }
 
 /// The files whose changes may change what it shows, given `inputs`: its default relevance hints, globs relative to the
@@ -68,19 +68,7 @@ pub fn relevance(inputs: &Value) -> Vec<String> {
     hints
 }
 
-/// The vocabulary every extraction declares, defined in `docs/models/dependency-injection-model.md`.
-pub const VOCABULARY: &str = "dependency-injection/v0";
-
+/// The default composition of the `dotnet-services` library's passes.
 pub fn collect(cx: &Context) -> Result<Value> {
-    let mut extraction = extract(cx)?;
-    extraction["vocabularies"] = json!([VOCABULARY]);
-    Ok(extraction)
-}
-
-fn extract(cx: &Context) -> Result<Value> {
-    projections_extractor_dotnet_support::collect(cx, &CONTRACT)
-}
-
-fn validate(_value: &Value) -> Result<()> {
-    Ok(())
+    compose(cx, defaults())
 }

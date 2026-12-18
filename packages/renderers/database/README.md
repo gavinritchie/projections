@@ -106,8 +106,9 @@ never outlast their cards or rows. A column's label and type switch halfway
 through its own step.
 
 In the Changes scope, a comparison with no changes draws a short "No schema
-changes" state, as every kit renderer does in that case, rather than the whole
-schema; All draws the whole schema.
+changes" state (the noun the built-in schema extractors give their definitions,
+`presentation.noun`), as every kit renderer does in that case, rather than the
+whole schema; All draws the whole schema.
 
 Change status is text in reserved space, never color alone, reserved at all
 times so nothing moves when it appears: each table header ends in a status cell
@@ -155,10 +156,11 @@ border (dashed when the table is removed); its status badge keeps its change's
 colour. A changed column or key takes a row slot under it per change, in words
 from its data: `Type changed` (its old type struck through under the new one),
 `Made required` or `Made optional` (its `nullable` going from `true` to `false`
-or back), `Renamed` (its old name struck through), `Columns changed`, or each
-other changed field by its key exactly as written, in the code font
-(`maxLength changed`). Rows keep their status glyph, with the word for assistive
-technology.
+or back), `Renamed` (its old name struck through), `Columns changed`, or the
+names of its other changed fields: in the words declared for the built-in
+extractions' fields (`Default changed`), any other by its key exactly as
+written, in the code font (`db_index changed`). Rows keep their status glyph,
+with the word for assistive technology.
 
 The host's summary bar, along the bottom of every view, counts the schema in its
 own words: tables, columns, primary keys, foreign keys (`foreign-key` and
@@ -205,4 +207,10 @@ of its own `tests/fixtures/storefront/{v1,v2}`; its tests check them and
 regenerates them. `fixtures/go-orm-forge-{before,after}.json` are
 `go-orm-schema`'s extractions of its `tests/fixtures/forge/{v1,v2}`, regenerated
 the same way with `-p projections-extractor-go-orm-schema`.
-`fixtures/invoicing-*.json` are EF Core–shaped synthetic extractions.
+`fixtures/laravel-helpdesk-{before,after}.json` are `laravel-schema`'s
+extractions of its `tests/fixtures/helpdesk/{v1,v2}`, regenerated the same way
+with `-p projections-extractor-laravel-schema`.
+`fixtures/sql-billing-{before,after}.json` are `sql-schema`'s extractions of its
+`tests/fixtures/billing/{v1,v2}`, regenerated the same way with
+`-p projections-extractor-sql-schema`. `fixtures/invoicing-*.json` are EF
+Core–shaped synthetic extractions.

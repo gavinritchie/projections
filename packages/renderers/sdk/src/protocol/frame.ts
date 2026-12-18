@@ -58,19 +58,42 @@ export interface RendererProjection {
   renderer: string
   /**
    * How the definition presents extraction kinds (`presentation.kinds`), keyed by kind: a color for renderers that
-   * color items by kind (a meaning or a categorical hue, painted with theme tokens) and the summary bar's noun. Hosts
+   * color items by kind (a meaning or a categorical hue, painted with theme tokens), the summary bar's noun and how its
+   * data fields read. Hosts
    * send it when the definition sets it; renderers ignore kinds they don't draw.
    */
   kinds?: Record<string, RendererKind>
+  /**
+   * What the projection tracks (`presentation.noun`), when the definition declares it: the words a comparison without
+   * changes says (`noChangesWords`), "No workflow changes". Hosts send it when the definition sets it.
+   */
+  noun?: {singular: string; plural: string}
 }
 
 /** How the definition presents one extraction kind (see `RendererProjection.kinds`). */
 export interface RendererKind {
+  /** A bundled entry-point icon name. Unknown names use the kind's default. */
+  icon?: string
   /** The kind's color: a meaning or a categorical hue, which renderers paint with theme tokens. */
   color?: KindColor
   /** The kind's noun for counts, for example `{singular: 'service', plural: 'services'}`. */
   noun?: {singular: string; plural: string}
+  /**
+   * How its items' data fields read, keyed by field name (`presentation.kinds.<kind>.fields`): a relationship field's
+   * `phrase`, such as `{version: {phrase: 'requires'}}`, joins the card it comes from to the field's change on the card
+   * it points to, exactly as declared: `@acme/web requires ^5.1.0 → ^5.2.0`.
+   */
+  fields?: Record<string, RendererField>
 }
+
+/** How the definition presents one data field of a kind's items (see `RendererKind.fields`). */
+export interface RendererField {
+  /** The words joining a relationship's source to this field's change, such as `requires`. */
+  phrase?: string
+}
+
+/** The medium a frame is drawn for (`RendererEnvironment.medium`): a live view, or a static image or recording. */
+export type RendererMedium = 'interactive' | 'static'
 
 /**
  * The host's presentation context: theme, motion preference, locale and frame role. `init` carries it and
@@ -106,6 +129,14 @@ export interface RendererEnvironment {
    * `true`: selectable. The SDK marks a read-only view's document root `data-selectable="false"`.
    */
   selectable?: boolean
+  /**
+   * The medium the frame is drawn for. `static` while it is drawn as a static image or recording rather than shown to a
+   * person (the CLI's `--png`, `--apng` and `--frames`, and so a pull request's images): nothing can be clicked, zoomed
+   * or scrolled. The signal changes nothing by itself; a renderer can use it to leave out controls that only act (a
+   * "Show all", an expander), or to open at a readable size rather than fitted. Absent or `interactive`: a live view.
+   * The SDK marks a static frame's document root `data-medium="static"`.
+   */
+  medium?: RendererMedium
 }
 
 /**

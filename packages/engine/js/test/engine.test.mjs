@@ -3,38 +3,33 @@ import {readFile} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {test} from 'node:test'
 import {createNativeEngine, EngineError} from '../dist/native.js'
-import {createWasmEngine} from '../dist/browser.js'
-import {comparatorCases, engineCases} from './vectors.mjs'
+import {runInThisContext} from 'node:vm'
+import {createJsEngine, createWasmEngine} from '../dist/browser.js'
+import {comparatorCases, engineCall, engineCases} from './vectors.mjs'
 
 const noop = () => undefined
 
 const wasmBytes = await readFile(new URL('../artifacts/engine.wasm', import.meta.url))
 const comparatorBytes = await readFile(new URL('../artifacts/default-comparator.wasm', import.meta.url))
+// The JavaScript build (wasm2js), as a page runs it: each factory is one function expression.
+const factory = async name => runInThisContext(await readFile(new URL(`../artifacts/${name}.factory.js`, import.meta.url), 'utf8'))
 const engines = {
   native: createNativeEngine(),
   wasm: await createWasmEngine({module: wasmBytes}, {module: comparatorBytes}),
+  js: createJsEngine({
+    engine: await factory('engine'),
+    comparator: await factory('default-comparator'),
+    comparatorDigest: `sha256:${createHash('sha256').update(comparatorBytes).digest('hex')}`,
+  }),
 }
 const corpus = JSON.parse(await readFile(new URL('../../../schemas/fixtures/conformance.json', import.meta.url), 'utf8'))
 corpus.cases.push(...engineCases)
 const state = (entities = [], relationships = [], schema = 'graph/v0') => ({protocolVersion: 0, schema, entities, relationships})
 const node = id => ({id, kind: 'service', label: id})
-const methods = {'parse-json': 'parseJson', 'validate-comparison': 'validateComparison'}
-const argumentsOf = ({operation, extraction, before, after, comparison, json}) =>
-  operation === 'decode' || operation === 'parse-json'
-    ? [json]
-    : operation === 'validate-comparison'
-      ? [before, after, comparison]
-      : operation === 'vary' || operation === 'pair' || operation === 'presence'
-        ? [before, after]
-        : operation === 'review'
-          ? [comparison]
-          : [extraction]
-
 for (const [name, engine] of Object.entries(engines)) {
   for (const item of corpus.cases) {
     test(`${name}: shared corpus ${item.id}`, async () => {
-      const method = methods[item.request.operation] ?? item.request.operation
-      const args = argumentsOf(item.request)
+      const {method, args} = engineCall(item.request)
       if (item.expectError) {
         await assert.rejects(engine[method](...args), error => {
           assert.ok(error instanceof EngineError)
@@ -298,16 +293,19 @@ test('native/Wasm parity on seeded reorderings and numeric encodings', async () 
   }
 })
 
-test('native and Wasm hosts run the same default comparator module', async () => {
+test('native, Wasm and JavaScript hosts run the same default comparator module', async () => {
   const before = state([node('root'), node('old')], [{id: 'r-old', kind: 'uses', from: 'root', to: 'old'}])
   const after = state(
     [node('root'), node('new'), {...node('billing'), previousIds: ['old']}],
     [{id: 'r-new', kind: 'uses', from: 'root', to: 'new'}],
   )
   for (const options of [{}, {order: {by: 'dependents'}}, {order: {by: 'data.size', direction: 'ascending'}}]) {
-    assert.deepEqual(await engines.native.compare(before, after, options), await engines.wasm.compare(before, after, options))
+    const native = await engines.native.compare(before, after, options)
+    assert.deepEqual(native, await engines.wasm.compare(before, after, options))
+    assert.deepEqual(native, await engines.js.compare(before, after, options))
   }
   assert.deepEqual(await engines.native.defaultComparator(), await engines.wasm.defaultComparator())
+  assert.deepEqual(await engines.native.defaultComparator(), await engines.js.defaultComparator())
 })
 
 test('limit-sized comparisons stay within the comparator module memory bound', async () => {

@@ -20,15 +20,16 @@ optional peers.
 |---|---|
 | `/protocol` | Message types, strict validators, limits, the renderer CSP, `renderer.json` manifest |
 | `/client` | `connectRenderer`, `applyEnvironment`, `afterPaint` (framework-agnostic) |
-| `/interactions` | `connectInteractions`, `interactionCapabilities`, `hoveredAttribute`, `filteredAttribute`, `annotatedAttribute`, `annotationAttribute`, `pulseAttribute`, `scrollAttribute`, `annotationName` (DOM, framework-agnostic) |
+| `/interactions` | `connectInteractions`, `interactionCapabilities`, `hoveredAttribute`, `filteredAttribute`, `annotatedAttribute`, `annotationAttribute`, `pulseAttribute`, `hostScrollEvent`, `selectionAttribute`, `scrollAttribute`, `annotationName` (DOM, framework-agnostic) |
 | `/rings` | `connectRings`, `documentRings`, `ringStylesheet`, `unitSelector`, `ringEdgeAttribute`, `ringHoverAttribute`, `ringSelectedAttribute`, `ringFocusAttribute`, `ringWithAttribute`, `ringItemAttribute` (DOM, framework-agnostic) |
 | `/react` | `useRenderer` and `useInteractions` hooks |
 | `/vite` | `rendererConfig`, `rendererBundlePlugin`, `rendererOwnConfigPlugin`, `rendererStyleLintPlugin`, `lintRendererStyles` (Node, build time) |
 | `/notices` | Third-party notices from a bundle's module graph, including data vendored under `vendor/<name>/` (Node, build time) |
 | `/languages` | GitHub Linguist languages and colors: `languageOfPath`, `languageNamed`, `languageColor`, `linguistRelease` |
-| `/presentation` | Deterministic presentation helpers: `presentComparison`, `createFrame`, `filterFrame`, `presence`, `diffEmphasis`, quantities, `viewerReducer`, the summary bar's counts and words (`summaryItems`, `summaryCounts`, `humanizeKind`, `summarySentence`), and a comparison's review in words (`reviewSentence`) |
+| `/presentation` | Deterministic presentation helpers: `presentComparison`, `createFrame`, `filterFrame`, `presence`, `diffEmphasis`, quantities, `viewerReducer`, the summary bar's counts and words (`summaryItems`, `summaryCounts`, `kindCountText`, `summarySentence`), and a comparison's review in words (`reviewSentence`) |
 | `/crossover` | Internal to the SDK and the renderer kit: where every crossfade turns from a row's before side to its after side (`showsAfter`, `crossfaded`, `shownSide`, `comparisonSide`). Not part of `@githubnext/projections-sdk` |
 | `/order` | Internal to the SDK and the renderer kit: the code-unit order IDs and keys sort by (`compareIds`, which the kit exports). Not part of `@githubnext/projections-sdk` |
+| `/timing` | Internal to the SDK and the renderer kit: progress through a window of a comparison (`windowProgress`). Not part of `@githubnext/projections-sdk` |
 | `.` | `/protocol`, `/client`, `/interactions`, `/rings` and `/presentation` together |
 
 See [packages/renderers/README.md](../README.md) for the package layout and a
@@ -251,7 +252,16 @@ entity and relationship elements carry their selection ID in `data-entity-id`
   counterpart of a selection is easy to find. A selection made in this frame
   doesn't pulse, and nothing pulses under reduced motion (the media query or the
   host's `reducedMotion`). Hosts draw no connector between panes unless they opt
-  in; shared selection styling and the pulse link them.
+  in; shared selection styling and the pulse link them. Whenever the controller
+  scrolls a container for the host (this reveal, or the host's `scroll` below),
+  it dispatches `hostScrollEvent` (`projections-host-scroll`) on that container
+  at once, before the browser's `scroll` event: a renderer that keeps its view
+  at an opening until the person scrolls (the kit's `useScrollAnchor`) treats it
+  as the view moved, so its next render doesn't scroll back over the reveal.
+  `setSelected(id)` also sets `selectionAttribute`
+  (`data-projections-selection`) on `root` to the item the renderer shows
+  selected (empty for none), so a check that selects from the host can wait
+  until the renderer has drawn it.
 - The selected (`setSelected`, and the host's `select`) and hovered entities'
   visible rectangles, clipped by scrolling ancestors and the viewport, are
   reported as `anchor` after scrolling, resizing and DOM changes, and only when

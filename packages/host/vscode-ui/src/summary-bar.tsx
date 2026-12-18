@@ -3,7 +3,8 @@ import {
   figuresSentence,
   iconMaskStyle,
   presenceLabel,
-  summaryCountText,
+  figureText,
+  summaryDeltaTitle,
   summaryDeltas,
   summaryDeltaText,
   summaryDeltaWords,
@@ -15,6 +16,10 @@ import {
   useSummaryFit,
   scopeHiddenShort,
   scopeHiddenText,
+  summaryFactIconVariant,
+  verificationFigureKey,
+  verificationToggle,
+  type IconVariant,
   type ProjectionController,
   type SummaryDelta,
   type SummaryFigure,
@@ -23,17 +28,19 @@ import {uiCodicons} from './codicons.js'
 import {regeneratedLabel} from './view-controls.js'
 import {Overlay} from './overlay/overlay.js'
 import {runningText, type Running} from './running.js'
+import {VerificationFigure} from './verification.js'
 
 /**
- * A fact's icon: its theme icon token drawn in the text color, a badge (`badgeIconNames`: a change kind, a planned
- * action or breaking) as its disc with the glyph cut out, as in the renderer; nothing for a name the theme lacks.
+ * A fact's icon: its theme icon token drawn in the text color, a drawn icon (`variantIconNames`: a change kind, a
+ * planned action or breaking) in `variant` (by default filled, its disc with the glyph cut out), as in the renderer;
+ * nothing for a name the theme lacks.
  */
-const factIcon = (icon: string): CSSProperties => ({
+const factIcon = (icon: string, variant: IconVariant | undefined): CSSProperties => ({
   width: 12,
   height: 12,
   flex: 'none',
   backgroundColor: 'currentColor',
-  ...iconMaskStyle(icon),
+  ...iconMaskStyle(icon, variant),
 })
 
 /** Between two figures: a small muted dot, drawn by controls.css (`.phv-summary-separator`), not part of either. */
@@ -48,18 +55,23 @@ function Fact({
   figure,
   first,
   measure,
+  iconVariant,
 }: {
   projection: ProjectionController
   figure: SummaryFigure
   first: boolean
   measure?: boolean
+  /** The variant of its icon (the SDK's `iconVariants`); by default the icon's own. */
+  iconVariant?: IconVariant | undefined
 }) {
   const {pressed, next} = summaryToggle(p.summaryFilter, figure)
   const descriptionId = useId()
   const content = (
     <>
-      {figure.icon && <span aria-hidden="true" data-icon={figure.icon} style={factIcon(figure.icon)} />}
-      <span className="phv-cap">{summaryCountText(figure.count, figure.noun)}</span>
+      {figure.icon && (
+        <span aria-hidden="true" data-icon={figure.icon} data-icon-variant={iconVariant} style={factIcon(figure.icon, iconVariant)} />
+      )}
+      <span className="phv-cap">{figureText(figure, figure.count)}</span>
     </>
   )
   return (
@@ -117,7 +129,9 @@ function Figure({
   first: boolean
   measure?: boolean
 }) {
-  if (figure.type === 'fact') return <Fact projection={p} figure={figure} first={first} {...(measure ? {measure} : {})} />
+  if (figure.type === 'fact') {
+    return <Fact projection={p} figure={figure} first={first} iconVariant={summaryFactIconVariant} {...(measure ? {measure} : {})} />
+  }
   const pressed = (status?: SummaryDelta) => summaryToggle(p.summaryFilter, figure, status).pressed
   const toggle = (status?: SummaryDelta) => p.setSummaryFilter(summaryToggle(p.summaryFilter, figure, status).next)
   const tab = measure ? -1 : undefined
@@ -138,7 +152,7 @@ function Figure({
         tabIndex={tab}
         onClick={() => toggle()}
       >
-        <span className="phv-cap">{summaryCountText(figure.count, figure.noun)}</span>
+        <span className="phv-cap">{figureText(figure, figure.count)}</span>
       </button>
       {p.comparing &&
         summaryDeltas
@@ -150,8 +164,8 @@ function Figure({
               className="phv-summary-button phv-summary-delta"
               data-summary-delta={delta}
               aria-pressed={pressed(delta)}
-              aria-label={`${summaryCountText(figure[delta], figure.noun)} ${delta}`}
-              title={pressed(delta) ? 'Show every item' : `Show only the ${figure.noun.plural} ${delta}`}
+              aria-label={`${figureText(figure, figure[delta])} ${delta}`}
+              title={summaryDeltaTitle(figure, delta, pressed(delta))}
               tabIndex={tab}
               onClick={() => toggle(delta)}
             >
@@ -167,8 +181,8 @@ function Figure({
  * description-foreground text over the side bar's background, under a hairline. A figure per kind in the renderer's
  * words (`12 workspaces · 18 dependencies`), and in a comparison the changes of each in VS Code's Git decoration colors
  * (`+1 −1`); every figure filters to its items. The counts of items regenerated from the same inputs (the sparkle
- * codicon) and that varied within tolerance (the pulse codicon) sit at its end. Figures that don't fit move into a "…"
- * widget. A host that runs the view's jobs (`running`, `null`
+ * codicon) and that varied within tolerance (the pulse codicon) sit at its end, then, with a verification, the
+ * structural rules' figure (`VerificationFigure`). Figures that don't fit move into a "…" widget. A host that runs the view's jobs (`running`, `null`
  * while none runs) gets a slot at the very end, kept whether or not a job runs so nothing moves: a spinning `sync`
  * codicon (still under reduced motion) while one extracts or compares, with "Extracting…" or "Comparing…" as its
  * tooltip and in a polite live region.
@@ -194,10 +208,12 @@ export function SummaryBar({
   const lead = presenceLabel(p.presence)
   // What the Changes scope leaves out, at the bar's end beside Show all.
   const hiddenShort = p.comparing && p.scope === 'changes' ? scopeHiddenShort(p.scopeHidden) : undefined
+  // What the structural rules' figure shows, so the bar measures again when it changes.
+  const rules = verificationFigureKey(p.verification, () => verificationToggle(p.summaryFilter, p.violatingRows.length))
   const shown = useSummaryFit(
     bar,
     figures.length,
-    `${sentence}|${within}|${regenerated}|${p.comparing}|${running !== undefined}|${hiddenShort ?? ''}`,
+    `${sentence}|${within}|${regenerated}|${p.comparing}|${running !== undefined}|${hiddenShort ?? ''}|${rules}`,
   )
   const hidden = figures.slice(shown)
   return (
@@ -306,6 +322,7 @@ export function SummaryBar({
           </button>
         </span>
       )}
+      <VerificationFigure projection={p} />
       {running !== undefined && (
         <span
           data-summary-fixed=""

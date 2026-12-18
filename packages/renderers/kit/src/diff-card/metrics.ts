@@ -1,5 +1,7 @@
 import type {Entity} from '@githubnext/projections-schemas'
 import {cardTextMetrics} from '../card-text.js'
+import type {CardMetrics} from '../card-metrics.js'
+import {changedValueLines, diffCardSpacing} from '../constants.js'
 import type {FieldLine} from '../diff/lines.js'
 import type {StatusPart} from '../emphasis.js'
 
@@ -48,6 +50,12 @@ export interface DiffCardLine {
   /** The items whose change the line shows, when they aren't its card (see `FieldLine.of`). */
   of?: readonly string[]
   /**
+   * The line shows an excerpt of a changed value: what both sides share at their start or end is left out, marked by
+   * an ellipsis, by design (the changed-value rule, `changedValueLines`). Drawn as `excerptAttribute`, which the
+   * `wrap-before-cut` check passes by.
+   */
+  excerpt?: boolean
+  /**
    * Names the value this line is part of when the value wraps onto more lines, the same for each of its lines (see
    * the SDK's `wrapAttribute`).
    */
@@ -67,6 +75,8 @@ export interface DiffCardSpan {
   font?: 'code'
   /** A note that describes the view around the card rather than the card (see `KindLineText.context`). */
   context?: boolean
+  /** A note that names what changed in a value (a summary's changed paths, `FieldLine.details`): a changed value. */
+  changed?: boolean
 }
 
 /** What `diffCardText` lays out: an entity row's two versions and the renderer's card text for it. */
@@ -81,10 +91,13 @@ export interface DiffCardInput {
   icon?: boolean | undefined
   /** A short identifier at the right of the kind line, per revision (see `GraphCanvasProps.detail`). */
   detail?: ((entity: Entity) => string | undefined) | undefined
+  /** Header metrics, measured including their value transitions (see `GraphCanvasProps.metrics`). */
+  metrics?: CardMetrics | undefined
   /** The label is human language, drawn in sans. */
   prose?: boolean
   /**
-   * Most lines the label's width is measured on (see `GraphCanvasProps.labelLines`), by the card label width rule
+   * Most lines the label's width is measured on (see `GraphCanvasProps.labelLines`, `titleLines` by default), by the
+   * card label width rule
    * (`cardLabelWidth`): a label longer than the widest card holds on one line needs only the widest line of the block
    * it wraps onto, so long dotted names don't widen the card to the widest. It still wraps whole, however many lines
    * it takes.
@@ -116,16 +129,18 @@ export const diffCardMetrics = {
   /** Advance of one character at the card's text size (12px), rounded up so text never needs more room than reserved. */
   charWidth: cardTextMetrics.monoAdvance,
   firstBaseline: cardTextMetrics.firstBaseline,
-  line: 14,
+  line: diffCardSpacing.line,
   /** Extra space above the label, and above the field changes. */
-  labelGap: 6,
-  fieldsGap: 6,
+  labelGap: diffCardSpacing.labelGap,
+  fieldsGap: diffCardSpacing.fieldsGap,
   fieldGap: 2,
   /** Space under the last line, above the footer. */
-  bottom: 15,
-  fieldLineLimit: 3,
+  bottom: diffCardSpacing.bottom,
+  fieldLineLimit: diffCardSpacing.fieldLineLimit,
   /** Advance of one character of human text (a kind line in words), narrower than the monospace one. */
   proseCharWidth: cardTextMetrics.proseAdvance,
   /** A field value longer than this many lines is left to the detail panel: the card says so instead of showing part of it. */
-  valueLineLimit: 6,
+  valueLineLimit: diffCardSpacing.valueLineLimit,
+  /** The most lines a changed field value's old and new sides take together (see `changedValueLines`). */
+  changedValueLines,
 } as const

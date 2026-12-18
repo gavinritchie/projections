@@ -4,6 +4,7 @@ import {CliErrorReportSchema, Count, DefinitionDiagnosticSchema, Document, Nulla
 import {Identifier} from './definition.js'
 import {annotated, Closed, define, Dictionary} from './support.js'
 import {VerificationSchema} from './verification.js'
+import {fullPercent} from '../constants.js'
 
 // Check ----------------------------------------------------------------------------------------------------------
 
@@ -76,12 +77,35 @@ export const ComparatorCoverageSchema = define(
   Closed({
     comparator: Type.String({description: 'The comparator file.'}),
     summary: Type.Union(
-      [Dictionary(Closed({covered: Count, total: Count, excluded: Count, percent: Type.Number({minimum: 0, maximum: 100})})), Type.Null()],
+      [
+        Dictionary(Closed({covered: Count, total: Count, excluded: Count, percent: Type.Number({minimum: 0, maximum: fullPercent})})),
+        Type.Null(),
+      ],
       {description: 'Covered of total, by category (functions, expressions, branches); `null` when nothing ran.'},
     ),
     uncovered: Type.Optional(Type.Array(CoverageEntry)),
     excluded: Type.Optional(Type.Array(CoverageEntry)),
     entries: Type.Optional(Passed("The rules interpreter's raw coverage.")),
+  }),
+)
+
+/**
+ * A structural verification's finding as an editor's problem (`cli/check#/$defs/rulesProblem`): the SARIF log's result
+ * for it, at the code the violation's evidence cites or else at its rule in the rules file.
+ */
+export const RulesProblemSchema = define(
+  'cli/check',
+  'rulesProblem',
+  Closed({
+    rule: Type.String({
+      description: "`<projection>/<rule>`, or a rules file's own problem: `stale-exception`, `loose-exception` or `unenforceable-rules`.",
+    }),
+    level: Type.Enum(['error', 'warning', 'note'], {
+      description:
+        "SARIF's level: `error` for a required rule's violation and anything else that fails, `warning` for an advisory rule's, `note` for an inconclusive rule.",
+    }),
+    message: Type.String(),
+    location: Closed({path: Type.String(), line: Type.Optional(Count), column: Type.Optional(Count)}),
   }),
 )
 
@@ -106,6 +130,12 @@ export const CheckStepSchema = define(
     verification: Type.Optional(
       annotated(VerificationSchema, {
         description: "On a structural rules step: what enforcing the rules found in the working tree's extraction.",
+      }),
+    ),
+    problems: Type.Optional(
+      Type.Array(RulesProblemSchema, {
+        description:
+          "On a structural rules or rule tests step: what it found, each at its place, for an editor's problems; excepted violations aren't problems.",
       }),
     ),
   }),
@@ -202,7 +232,10 @@ export const CliCachePruneSchema = define(
     {
       caches: Type.Array(
         Closed({
-          id: Type.String({description: 'The cache: `go` for the Go build cache.'}),
+          id: Type.String({
+            description:
+              "The cache: `go` for the Go build cache, `goModules` for the Go module cache, `cargoTarget` for the Cargo target directories and `extractor` for the custom extractors' caches.",
+          }),
           title: Type.String(),
           path: Type.String(),
           budget: Count,
@@ -211,7 +244,10 @@ export const CliCachePruneSchema = define(
           removed: Count,
           busy: Type.Boolean({description: 'Whether another Projections process was extracting with it, so it was left alone.'}),
         }),
-        {description: 'Each toolchain cache Projections keeps, trimmed oldest files first to three quarters of its budget when over it.'},
+        {
+          description:
+            'Each cache Projections keeps for extractors, trimmed least recently used entries first to three quarters of its budget when over it.',
+        },
       ),
     },
     {description: 'The toolchain caches `projections cache prune --json` trimmed to their budgets.'},

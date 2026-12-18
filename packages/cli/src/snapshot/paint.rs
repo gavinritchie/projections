@@ -71,7 +71,7 @@ const SETTLING: &str = "__projectionsSettling";
 
 /// The renderers' frames on the page whose session is `session`, each a DevTools target: the out-of-process frames in
 /// the page's browser context.
-fn frames(browser: &mut Browser, session: &str, deadline: Instant) -> Result<Vec<String>> {
+pub(super) fn frames(browser: &mut Browser, session: &str, deadline: Instant) -> Result<Vec<String>> {
     let page = browser.call("Target.getTargetInfo", json!({}), Some(session), deadline)?;
     let context = page["targetInfo"]["browserContextId"]
         .as_str()
@@ -91,7 +91,7 @@ fn frames(browser: &mut Browser, session: &str, deadline: Instant) -> Result<Vec
 /// Whether the renderer's frame `target` is on the page's viewport: whether the box of its `<iframe>` in the page whose
 /// session is `session` overlaps the viewport with some width and height (`shows_on`). `None` when the page can't say,
 /// as for a frame nested in another renderer's, whose `<iframe>` is in that renderer's document.
-fn on_viewport(browser: &mut Browser, session: &str, target: &str, deadline: Instant) -> Option<bool> {
+pub(super) fn on_viewport(browser: &mut Browser, session: &str, target: &str, deadline: Instant) -> Option<bool> {
     let owner = browser
         .call("DOM.getFrameOwner", json!({"frameId": target}), Some(session), deadline)
         .ok()?;
@@ -199,6 +199,10 @@ mod tests {
     /// How many levels a channel differs from the background for a pixel to count as drawn.
     const DRAWN: u8 = 24;
 
+    /// Plain white, `#fff`: what Chrome shows for a frame that has no picture to show. It is within `DRAWN` of the
+    /// background, so a row of it is never drawn; it is told from the background by which of the two it is nearer.
+    const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
+
     /// The share of rows a capture that shows the sheet draws in, at least.
     const MOST: f64 = 0.5;
 
@@ -211,6 +215,9 @@ mod tests {
 
     /// How late the frame that draws late runs its next animation frame, ms: past `FIRST_FRAME_WAIT`.
     const LATE: u64 = 3_000;
+
+    /// How long the capture a second later (`Settled::later`) may take.
+    const LATER_CAPTURE: Duration = Duration::from_secs(10);
 
     /// What the page's frames do (see `page`).
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -227,15 +234,12 @@ mod tests {
 
     /// A page whose sandboxed frame (out of process, as a renderer's is) paints nothing at first, then a sheet of cards
     /// as large as itself, as a renderer that lays its drawing out once it knows its size does, and only then tells the
-    /// page it painted (`painted`), as a renderer acknowledges painting; or as `kind` says.
+    /// page it painted (`painted`) at the size it drew at, as a renderer acknowledges painting; or as `kind` says. It
+    /// paints again whenever it is resized, and the page takes it as painted only at the size its `<iframe>` has, as the
+    /// capture readiness rule takes a renderer's painting only at the size its frame has now (`readiness`): an
+    /// out-of-process frame learns its size from the page only later, and on a busy machine it painted at the
+    /// `<iframe>`'s default size first, which drew no card where the capture's rows are, and was captured as painted.
     fn page(kind: Kind) -> String {
-        // Beside frames off the viewport, the frame on it draws a line, cheap to rasterize however slow the machine, so
-        // settling it again measures what the frames off it add.
-        let light = "<body><script>\
-            const frame = () => new Promise(resolve => requestAnimationFrame(resolve));\
-            frame().then(frame).then(() => { document.body.textContent = 'On the viewport'; return frame().then(frame) })\
-            .then(() => parent.postMessage('painted', '*'));\
-            </script></body>";
         let draw = "const draw = () => {\
               let cards = '';\
               for (let y = 16; y < innerHeight - 64; y += 40) for (let x = 16; x < innerWidth - 96; x += 60)\
@@ -245,32 +249,48 @@ mod tests {
               document.body.innerHTML = `<svg width='${innerWidth}' height='${innerHeight}'>\
                 <defs><filter id='soft'><feGaussianBlur stdDeviation='1'/></filter></defs>${cards}</svg>`;\
             };";
-        let sheet = format!(
-            "<body style='margin:0;background:#efeee9'><script>{draw}\
-            const frame = () => new Promise(resolve => requestAnimationFrame(resolve));\
-            frame().then(frame).then(() => {{ draw(); return frame().then(frame) }}).then(() => parent.postMessage('painted', '*'));\
-            </script></body>"
-        );
-        // Says it painted, then the next animation frame anything asks for runs `LATE` ms on, a frame after it draws the
-        // sheet: as the frame of a drawing still being rasterized runs only once it shows.
-        let late = format!(
-            "<body style='margin:0;background:#efeee9'><script>{draw}\
-            const real = requestAnimationFrame.bind(window);\
-            const frame = () => new Promise(resolve => real(resolve));\
-            frame().then(frame).then(() => {{\
-              let first = true;\
-              window.requestAnimationFrame = callback => {{\
-                if (!first) return real(callback);\
-                first = false;\
-                return setTimeout(() => {{ draw(); real(() => real(callback)) }}, {LATE});\
-              }};\
-              parent.postMessage('painted', '*');\
-            }});\
-            </script></body>"
+        // Each frame (its `body` tag, then a script) paints (`painting`) two animation frames on, then tells the page the
+        // size it painted at two more on (after `acknowledging`), and paints again whenever it is resized; then runs
+        // `rest`.
+        let frame = |body: &str, painting: &str, acknowledging: &str, rest: &str| {
+            format!(
+                "{body}<script>{draw}\
+                const real = requestAnimationFrame.bind(window);\
+                const frame = () => new Promise(resolve => real(resolve));\
+                const paint = () => frame().then(frame).then(() => {{\
+                  const size = {{width: innerWidth, height: innerHeight}};\
+                  {painting}\
+                  return frame().then(frame).then(() => {{ {acknowledging} parent.postMessage(size, '*') }});\
+                }});\
+                paint();\
+                addEventListener('resize', paint);\
+                {rest}\
+                </script></body>"
+            )
+        };
+        let background = "<body style='margin:0;background:#efeee9'>";
+        // Beside frames off the viewport, the frame on it draws a line, cheap to rasterize however slow the machine, so
+        // settling it again measures what the frames off it add.
+        let light = frame("<body>", "document.body.textContent = 'On the viewport';", "", "");
+        let sheet = frame(background, "draw();", "", "");
+        // Says it painted with nothing drawn, then the next animation frame anything else asks for runs `LATE` ms on, a
+        // frame after it draws the sheet: as the frame of a drawing still being rasterized runs only once it shows.
+        let late = frame(
+            background,
+            "",
+            "first = true;",
+            &format!(
+                "let first = false;\
+                window.requestAnimationFrame = callback => {{\
+                  if (!first) return real(callback);\
+                  first = false;\
+                  return setTimeout(() => {{ draw(); real(() => real(callback)) }}, {LATE});\
+                }};"
+            ),
         );
         let frame = match kind {
             Kind::Sheet => sheet,
-            Kind::Offscreen => light.to_owned(),
+            Kind::Offscreen => light,
             Kind::Late => late,
         };
         let offscreen = kind == Kind::Offscreen;
@@ -287,38 +307,95 @@ mod tests {
         let page = format!(
             "<body style='margin:0;background:#efeee9'><iframe sandbox='allow-scripts' \
              style='border:0;display:block;width:100vw;height:100vh' srcdoc=\"{frame}\"></iframe>{below}<script>\
-             addEventListener('message', event => {{ if (event.data === 'painted') window.painted = true }})</script></body>"
+             addEventListener('message', event => {{ const shown = document.querySelector('iframe'); \
+               if (event.data.width === shown.clientWidth && event.data.height === shown.clientHeight) window.painted = true }})\
+             </script></body>"
         );
         format!("data:text/html;base64,{}", browser::base64_encode(page.as_bytes()))
     }
 
-    /// The share of the capture's rows, a twentieth in from its top and bottom, that draw a card: about nine in ten
-    /// once the frame shows its sheet, none while it shows the empty frame.
-    fn drawn_rows(png: &[u8]) -> f64 {
-        let mut decoder = png::Decoder::new(png);
-        decoder.set_transformations(png::Transformations::EXPAND);
-        let mut reader = decoder.read_info().unwrap();
-        let mut buffer = vec![0; reader.output_buffer_size()];
-        let frame = reader.next_frame(&mut buffer).unwrap();
-        let (width, height, channels) = (frame.width as usize, frame.height as usize, frame.color_type.samples());
-        let rows = height / 20..height - height / 20;
-        let count = rows.len();
-        let drawn = rows
-            .filter(|y| {
-                (0..width).any(|x| {
-                    let at = (y * width + x) * channels;
-                    buffer[at..at + 3].iter().zip(BACKGROUND).any(|(a, b)| a.abs_diff(b) > DRAWN)
-                })
-            })
-            .count();
-        drawn as f64 / count as f64
+    /// What a capture's rows, a twentieth in from its top and bottom, show, as shares of them: those that draw a card
+    /// (about nine in ten once the frame shows its sheet), and of the rest those mostly the frame's background (the
+    /// empty frame) and those mostly plain white (a frame with no picture at all). A capture that draws no card says
+    /// which of the two it showed.
+    #[derive(Clone, Copy, Debug, Default)]
+    struct Rows {
+        drawn: f64,
+        background: f64,
+        white: f64,
     }
 
-    /// Opens the page (`page`), waits for its frame to say it painted, throttles its renderer (the sheet's), settles the page
-    /// once and captures it: the share of the capture's rows that draw a card, and, with frames `offscreen`, how long
-    /// settling it again took. `None` without a
-    /// browser, which fails in CI.
-    fn settled(kind: Kind) -> Option<(f64, Duration)> {
+    impl Rows {
+        fn read(png: &[u8]) -> Self {
+            let mut decoder = png::Decoder::new(png);
+            decoder.set_transformations(png::Transformations::EXPAND);
+            let mut reader = decoder.read_info().unwrap();
+            let mut buffer = vec![0; reader.output_buffer_size()];
+            let frame = reader.next_frame(&mut buffer).unwrap();
+            let (width, height, channels) = (frame.width as usize, frame.height as usize, frame.color_type.samples());
+            assert!(channels >= 3, "a capture is RGB or RGBA, not {:?}", frame.color_type);
+            let distance = |pixel: &[u8], to: [u8; 3]| pixel.iter().zip(to).map(|(a, b)| u32::from(a.abs_diff(b))).sum::<u32>();
+            let rows = height / 20..height - height / 20;
+            let share = 1.0 / rows.len() as f64;
+            let mut found = Self::default();
+            for y in rows {
+                let pixels = (0..width).map(|x| &buffer[(y * width + x) * channels..][..3]);
+                if pixels
+                    .clone()
+                    .any(|pixel| pixel.iter().zip(BACKGROUND).any(|(a, b)| a.abs_diff(b) > DRAWN))
+                {
+                    found.drawn += share;
+                } else if pixels.filter(|pixel| distance(pixel, WHITE) < distance(pixel, BACKGROUND)).count() * 2 > width {
+                    found.white += share;
+                } else {
+                    found.background += share;
+                }
+            }
+            found
+        }
+    }
+
+    impl std::fmt::Display for Rows {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(
+                f,
+                "{:.0}% of its rows draw a card, {:.0}% are the frame's background and {:.0}% plain white",
+                self.drawn * 100.0,
+                self.background * 100.0,
+                self.white * 100.0
+            )
+        }
+    }
+
+    /// What `settled` found: the capture's rows, how long its one settle took, the rows of a capture a second later
+    /// when the first drew too little (said in a failure, never asserted; why not, if it couldn't be taken), and, with
+    /// frames off the viewport, how long settling again took.
+    struct Settled {
+        rows: Rows,
+        settling: Duration,
+        later: Option<Result<Rows, String>>,
+        again: Option<Duration>,
+    }
+
+    impl Settled {
+        /// Whether the capture shows the sheet; else, in words, what it and the capture a second later showed.
+        fn shows_the_sheet(&self) -> Result<(), String> {
+            if self.rows.drawn > MOST {
+                return Ok(());
+            }
+            let later = match &self.later {
+                None => String::new(),
+                Some(Ok(later)) => format!("; a capture a second later: {later}"),
+                Some(Err(error)) => format!("; a capture a second later failed: {error}"),
+            };
+            Err(format!("the capture settled in {:?}: {}{later}", self.settling, self.rows))
+        }
+    }
+
+    /// Opens the page (`page`), waits for its frame to say it painted, throttles its renderer (the sheet's), settles the
+    /// page once and captures it: what the capture's rows show, and, with frames `offscreen`, how long settling it again
+    /// took (see `Settled`). `None` without a browser, which fails in CI.
+    fn settled(kind: Kind) -> Option<Settled> {
         let offscreen = kind == Kind::Offscreen;
         let executable = match browser::find(None) {
             Ok(executable) => executable,
@@ -388,46 +465,64 @@ mod tests {
                 .unwrap();
         }
         // One settle, as a capture takes, then the capture.
+        let started = Instant::now();
         settle(&mut browser, &session, deadline).unwrap();
-        let shot = browser
-            .call(
+        let settling = started.elapsed();
+        let mut capture = |deadline: Instant| -> anyhow::Result<Rows> {
+            let shot = browser.call(
                 "Page.captureScreenshot",
                 json!({"format": "png", "fromSurface": true}),
                 Some(&session),
                 deadline,
-            )
-            .unwrap();
-        let png = browser::base64_decode(shot["data"].as_str().unwrap()).unwrap();
+            )?;
+            let data = shot["data"].as_str().context("The capture has no data")?;
+            Ok(Rows::read(&browser::base64_decode(data)?))
+        };
+        let rows = capture(deadline).unwrap();
+        // Only to say in a failure whether the frame showed its sheet once given longer: with a deadline of its own, as
+        // the first settle may have spent most of the test's, and failing only into the message.
+        let later = (kind != Kind::Offscreen && rows.drawn <= MOST).then(|| {
+            thread::sleep(Duration::from_secs(1));
+            capture(Instant::now() + LATER_CAPTURE).map_err(|error| format!("{error:#}"))
+        });
         // Settled again, once the frame on the viewport shows its sheet: what settling waits for the frames off it, which
         // a slow machine's rasterizing doesn't add to.
-        let started = Instant::now();
-        if offscreen {
+        let again = offscreen.then(|| {
+            let started = Instant::now();
             settle(&mut browser, &session, deadline).unwrap();
-        }
-        let elapsed = started.elapsed();
+            started.elapsed()
+        });
         let _ = pool.give(browser, page_session);
-        Some((drawn_rows(&png), elapsed))
+        Some(Settled {
+            rows,
+            settling,
+            later,
+            again,
+        })
     }
 
     /// Once settled, a capture shows what a large out-of-process frame painted, though its renderer runs slowly: taken
     /// as the frame acknowledged painting, it showed the empty frame that Chrome kept showing while it rasterized.
     #[test]
     fn a_settled_capture_shows_what_a_large_frame_painted() {
-        let Some((share, _)) = settled(Kind::Sheet) else {
+        let Some(settled) = settled(Kind::Sheet) else {
             return;
         };
-        assert!(share > MOST, "only {:.0}% of the capture's rows draw a card", share * 100.0);
+        if let Err(error) = settled.shows_the_sheet() {
+            panic!("{error}");
+        }
     }
 
     /// Frames off the page's viewport, which Chrome doesn't animate, aren't waited for, and are given up on together:
     /// settling the page takes about one `FIRST_FRAME_WAIT`, not one each nor the capture's deadline.
     #[test]
     fn settling_passes_over_a_frame_off_the_viewport() {
-        let Some((_, elapsed)) = settled(Kind::Offscreen) else {
+        let Some(settled) = settled(Kind::Offscreen) else {
             return;
         };
+        let again = settled.again.expect("frames off the viewport are settled again");
         // About one `FIRST_FRAME_WAIT` (four, one after another, are 8 s), with room for a slow runner.
-        assert!(elapsed < 3 * FIRST_FRAME_WAIT, "settled again in {elapsed:?}");
+        assert!(again < 3 * FIRST_FRAME_WAIT, "settled again in {again:?}");
     }
 
     /// A frame on the viewport that runs no animation frame for longer than `FIRST_FRAME_WAIT`, as one still
@@ -435,10 +530,48 @@ mod tests {
     /// it was captured empty (F-f02791b179ab, a dependency-injection comparison's image blank but for its footer).
     #[test]
     fn a_frame_on_the_viewport_is_waited_for_however_late_it_draws() {
-        let Some((share, _)) = settled(Kind::Late) else {
+        let Some(settled) = settled(Kind::Late) else {
             return;
         };
-        assert!(share > MOST, "only {:.0}% of the capture's rows draw a card", share * 100.0);
+        if let Err(error) = settled.shows_the_sheet() {
+            panic!("{error}");
+        }
+    }
+
+    /// A capture's rows are told apart: a card's stroke draws, and a row without one is the frame's background or plain
+    /// white by which it is nearer, though white is within `DRAWN` of the background.
+    #[test]
+    fn a_capture_tells_drawn_rows_from_the_background_and_from_white() {
+        // A 20 by 40 capture filled with `fill`, with a card's green stroke across its first `stroked` rows.
+        let png = |fill: [u8; 3], stroked: usize| {
+            let (width, height) = (20, 40);
+            let mut pixels = Vec::with_capacity(width * height * 3);
+            for y in 0..height {
+                for x in 0..width {
+                    pixels.extend(if y < stroked && x == 5 { [0x1a, 0x7f, 0x37] } else { fill });
+                }
+            }
+            let mut out = Vec::new();
+            let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+            out
+        };
+        let shares = |rows: Rows| {
+            (
+                (rows.drawn * 100.0).round(),
+                (rows.background * 100.0).round(),
+                (rows.white * 100.0).round(),
+            )
+        };
+        assert_eq!(shares(Rows::read(&png(BACKGROUND, 0))), (0.0, 100.0, 0.0));
+        assert_eq!(shares(Rows::read(&png(WHITE, 0))), (0.0, 0.0, 100.0));
+        // The capture's rows are those a twentieth in from its top and bottom: 2 to 37, of which the stroke crosses 2 to 19.
+        assert_eq!(shares(Rows::read(&png(WHITE, 20))), (50.0, 0.0, 50.0));
+        assert_eq!(
+            Rows::read(&png(WHITE, 0)).to_string(),
+            "0% of its rows draw a card, 0% are the frame's background and 100% plain white"
+        );
     }
 
     /// A frame shows on the viewport only where it overlaps it with width and height: one collapsed to no height, or

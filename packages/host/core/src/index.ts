@@ -46,7 +46,7 @@ export type {
 export {paintState, paintedAtFrameSize} from './projection/paint.js'
 export type {PaintState, Painted} from './projection/paint.js'
 export {ProjectionStage} from './stage.js'
-export {nothingHiddenTitle, scopeHiddenShort, scopeHiddenText} from './scope.js'
+export {nothingHiddenTitle, scopeHiddenFigure, scopeHiddenShort, scopeHiddenText} from './scope.js'
 export {arrangementHysteresis, paneArrangement, paneGeometry} from './stage/arrangement.js'
 export {PaneLabel} from './stage/labels.js'
 export {ProjectionLegend} from './stage/legend.js'
@@ -64,25 +64,33 @@ export {
   summaryFilterOf,
   summaryToggle,
   summaryToggleTitle,
+  summaryDeltaTitle,
+  figureText,
   useSummaryFit,
 } from './summary.js'
 export {presenceFigures, presenceSentence, viewPresence} from './presence.js'
 export {
   enforcementWords,
   exceptedText,
+  exceptionProblemWords,
+  markdownCode,
   resolveSummaryFilter,
   rowViolations,
   verificationAnnotations,
+  verificationFigureKey,
   verificationPasses,
   verificationSentence,
   verificationStatus,
+  verificationToggle,
   verificationView,
   violationItemsOf,
+  violationStanding,
   violationsFilter,
   violationsText,
 } from './verification.js'
 export type {ExceptionProblem, RuleViolation, UnjudgedRule, VerificationView, ViolationItem} from './verification.js'
 export type {SummaryFigure, SummaryFilter, SummaryKind} from './summary.js'
+export {summaryFactIconVariant} from './constants.js'
 export {chooseFitPlan, fitWidth, toolbarHysteresis, useFitPlan} from './fit-plan.js'
 export type {FitChoice, FitHysteresis, FitPlanOptions} from './fit-plan.js'
 export {
@@ -157,6 +165,7 @@ export {
   connectorPath,
   defaultComparisonMode,
   defaultComparisonModes,
+  keptPaneSelector,
   orderComparisonModes,
   twoPaneMode,
 } from './modes.js'
@@ -169,7 +178,14 @@ export type {Row, Variation, ViewSubject} from './model.js'
 export {comparisonLead} from './review.js'
 export {attributionNotices, isAttributionNotice, reversedAttribution, subjectAttribution, type AttributionNotices} from './attribution.js'
 export {RendererFrame} from './frame.js'
-export {fetchedRendererDocuments, rendererBlobDocument, rendererDocumentHtml, setRendererDocuments} from './frame/documents.js'
+export {
+  fetchedRendererDocuments,
+  rendererBlobDocument,
+  rendererDocumentHtml,
+  setRendererDocuments,
+  setRendererLoadCheck,
+  type RendererLoadCheck,
+} from './frame/documents.js'
 export type {RendererDocumentOpener} from './frame/documents.js'
 export type {RendererFrameEvent, RendererFrameOptions, RendererFrameStatus} from './frame/types.js'
 export {ComparisonError, compareExtractions, computeComparison, explainDefinitionMismatch, sha256} from './compare.js'
@@ -201,6 +217,7 @@ export {copilotCanvasThemeTokens, copilotCanvasVariableNames, readCopilotCanvasT
 export type {CopilotCanvasTheme, CopilotCanvasVariables} from './copilot-canvas-theme.js'
 export {formatThemeSeed, parseThemeSeed, parseThemeSeedText, themeSeedKeys, themeSeedMaxLength, themeSeedTokens} from './theme-seed.js'
 export type {ThemeSeed, ThemeSeedColors, ThemeSeedResult} from './theme-seed.js'
+export {githubThemeSeed, githubThemeTokens} from './github-theme.js'
 export {
   rendererContentSecurityPolicy,
   rendererMetaContentSecurityPolicy,
@@ -212,10 +229,13 @@ export {
   badgeIconNames,
   controlIcons,
   controlValues,
+  defaultIconVariant,
   defaultThemeTokens,
   iconMaskStyle,
   iconNames,
   iconToken,
+  iconVariants,
+  variantIconNames,
   isControlValue,
   isIconValue,
   isPropertyPath,
@@ -255,9 +275,11 @@ export type {
   ThemeTokenName,
   IconName,
   IconTokenName,
+  IconVariant,
+  VariantIconName,
 } from '@githubnext/projections-renderer-sdk/protocol'
 export {
-  humanizeKind,
+  kindCountText,
   summaryCounts,
   summaryDeltas,
   summaryDeltaText,
@@ -273,11 +295,22 @@ export {
   variedWords,
   viewScopes,
   presenceLabel,
+  isScopeChange,
+  noChangesWords,
 } from '@githubnext/projections-renderer-sdk/presentation'
-export type {SubjectPresence, SummaryCount, SummaryDelta, ViewScope} from '@githubnext/projections-renderer-sdk/presentation'
+export type {
+  NoChangesSubject,
+  NoChangesWords,
+  SubjectPresence,
+  SummaryCount,
+  SummaryDelta,
+  ViewScope,
+} from '@githubnext/projections-renderer-sdk/presentation'
 export {useFullscreen} from './fullscreen.js'
 export type {FullscreenState} from './fullscreen.js'
 export {paneMinWidth, usePaneRoom, usePinnedPane} from './projections-pane.js'
+export {dismissNoticeKinds, noticeKind, shelveNotices, useDismissedNotices} from './notice-memory.js'
+export type {NoticeBand, NoticeMemory, ViewNotice} from './notice-memory.js'
 export {
   hasSettingsModel,
   highlightingChoices,

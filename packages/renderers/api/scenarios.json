@@ -48,6 +48,13 @@
       "after": "fixtures/python-after.json"
     },
     {
+      "id": "php-ledgerkit-release",
+      "title": "Ledger kit 2.0 (PHP)",
+      "description": "The php-public-api extraction of a Composer library, read without running PHP: Ledger's post gains a required strict flag, find's return becomes nullable, merge is removed and reverse arrives; open is deprecated with #[\\Deprecated], a private(set) version property and a typed constant appear, and balance gains a DNF-typed parameter; MAX_ENTRIES doubles and the long CURRENCIES list gains a currency; the Store interface gains delete, Kind gains a case, Entry gains a promoted memo and deprecates withNote, open_ledger gains an optional kind, and the Formats namespace gains a final JsonWriter.",
+      "before": "fixtures/php-before.json",
+      "after": "fixtures/php-after.json"
+    },
+    {
       "id": "typescript-payments-compatibility",
       "title": "Payments gateway (TypeScript)",
       "group": "Compatibility",
@@ -152,6 +159,15 @@
       }
     },
     {
+      "id": "graphql-storefront-compatibility",
+      "title": "Storefront schema (GraphQL)",
+      "group": "Compatibility",
+      "description": "The graphql-schema extraction of a storefront's schema split across three SDL files, classified by graphql-js's rules: a product's category becomes its categories, search gains a required limit and checkout a required payment method, so those break clients; a price is deprecated, a customer's name becomes non-null, an order status, a brand in the search union, a mutation and a query in an extend type are added.",
+      "before": "fixtures/graphql-before.json",
+      "after": "fixtures/graphql-after.json",
+      "comparator": "../../comparators/api-compatibility/api-compatibility.comparator.yaml"
+    },
+    {
       "id": "openapi-pet-store",
       "title": "Pet store API 1.1 (OpenAPI)",
       "description": "The openapi-spec extraction of an OpenAPI 3.0 document: listPets gains a status filter, the shared limit parameter a lower maximum, updatePet is replaced by deletePet, Pet gains a status, Dog's bark gains a value, an error code becomes a string and an API key scheme is added. Shared schemas and parameters read as their names, so Pet's new status shows once, on Pet, and the lower maximum once, on limit.",
@@ -180,6 +196,13 @@
       "after": "fixtures/phoenix-after.json"
     },
     {
+      "id": "laravel-helpdesk",
+      "title": "Helpdesk routes (Laravel)",
+      "description": "The laravel-routes extraction of a Laravel 11 helpdesk, read from bootstrap/app.php's withRouting and its route files: tickets gain destroy behind a can:delete,ticket middleware and a close route, admin routes also require password.confirm, a v2 API arrives behind an ability middleware with only index and show, login gains a throttle, webhooks gain an SES route from a loop over providers, the web middleware group gains a member and the ability alias arrives. A group's members are recorded once, on it, so adding one modifies the group, not its routes.",
+      "before": "fixtures/laravel-before.json",
+      "after": "fixtures/laravel-after.json"
+    },
+    {
       "id": "long-type-one-property",
       "title": "A long type changes one property",
       "description": "A type alias of about 2,800 characters, with nested objects and unions, where one property gains a union member: only that member is marked, not the whole type.",
@@ -192,6 +215,13 @@
       "description": "A schema property whose enum, written as a string-literal union of codes such as \"trunk-4c1p\" and labels such as \"4C8P trunk\", gains three members in two places. Each added member is marked whole and the members beside it not at all, and a label wraps between its words, never inside a code such as 4C8P.",
       "before": "fixtures/union-members-before.json",
       "after": "fixtures/union-members-after.json"
+    },
+    {
+      "id": "contract-only-changes",
+      "title": "Aliases change under unchanged signatures",
+      "description": "A TypeScript package whose Platform alias gains \"workerd\", whose unexported GuardOptions retypes hash and gains realm in both of its object members, and whose Port alias gains 8080, so platform, env, guard and Server.port keep their signature text while their contract changes; Server also gains a merged declaration. Each row lists what changed under its signature (a union member gained, a property's old and new text), and the merged declaration is named, never drawn as JSON.",
+      "before": "fixtures/contract-only-before.json",
+      "after": "fixtures/contract-only-after.json"
     },
     {
       "id": "long-names",
@@ -308,6 +338,20 @@
       "description": "An Aspire-style .NET library whose extension methods and constructors are overloaded, one entity per overload, with more than 30 declarations so the list is compact: AddRedis's two overloads, WithHostPort's three (one added) and RedisResource's two constructors share their names, and each is told apart by its parameter types.",
       "before": "fixtures/aspire-redis-before.json",
       "after": "fixtures/aspire-redis-after.json"
+    },
+    {
+      "id": "go-long-import-paths",
+      "title": "Long import paths (Go)",
+      "description": "A Go package with a long import path, like traefik's config/dynamic, whose types each have DeepCopy and DeepCopyInto, with more than 30 declarations so the list is compact: each row is named from its package down (dynamic.RequestMirror.DeepCopyInto), the package row giving the rest, and a name too long for its column is cut at its start so its end, where names differ, stays.",
+      "before": "fixtures/go-long-paths-before.json",
+      "after": "fixtures/go-long-paths-after.json"
+    },
+    {
+      "id": "rails-locale-routes",
+      "title": "Routes under a locale scope (Rails)",
+      "description": "Rails routes all under an optional (/locale/:locale) scope, as Forem's are, more than 30 of them so the list is compact: the prefix every route shares is shown once on the Routes section, and each row names the rest of its path.",
+      "before": "fixtures/rails-locale-before.json",
+      "after": "fixtures/rails-locale-after.json"
     },
     {
       "id": "http-client-surface",

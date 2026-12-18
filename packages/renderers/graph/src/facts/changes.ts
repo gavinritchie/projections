@@ -3,6 +3,7 @@ import type {Entity} from '@githubnext/projections-schemas'
 import {fieldLine, fieldLines, formatValue, leafChanges, type ComparisonModel, type FieldLine} from '@githubnext/projections-renderer-kit'
 import {generatedPaths, type EntityChange} from '@githubnext/projections-renderer-sdk/presentation'
 import {compactNumbers} from './numbers.js'
+import {compactFrom} from '../constants.js'
 
 const isRecord = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -85,19 +86,22 @@ const basisOf = (key: string, bases: readonly string[]) =>
  * object that changed in more places is too bulky for a card: the first two such fields are named (`capabilityModules
  * changed`), any more counted in one line after them (`2 more fields changed`), and the host's details show them. A
  * generated value's basis in `bases` (see `basisFields`) is only named however few of its places changed: a field that
- * is one (`summaryBasis changed`), or one place for a basis inside a field (`methods.add.basis changed`).
+ * is one (`summaryBasis changed`), or one place for a basis inside a field (`methods.add.basis changed`). The fields in
+ * `leading` come first, so the card's line limit never hides them.
  */
 export function cardChanges(
   row: EntityChange<Entity>,
   shown: readonly string[] = [],
   locale?: string,
+  leading: readonly string[] = [],
   bases: readonly string[] = [],
 ): FieldLine[] {
-  const lines = fieldLines(row, {exclude: shown})
+  const all = fieldLines(row, {exclude: shown})
+  const lines = [...all.filter(line => leading.includes(line.key)), ...all.filter(line => !leading.includes(line.key))]
   const bulky = (line: FieldLine) => [row.before, row.after].some(side => isRecord(side?.data?.[line.key]))
   // A number of a thousand or more reads compactly, as precisely as it takes to tell its two values apart.
   const large = (text: string | undefined): text is string =>
-    text !== undefined && /^-?\d+(?:\.\d+)?$/u.test(text) && Math.abs(Number(text)) >= 1000
+    text !== undefined && /^-?\d+(?:\.\d+)?$/u.test(text) && Math.abs(Number(text)) >= compactFrom
   const numbers = (line: FieldLine) => {
     const compact = compactNumbers([line.before, line.after].filter(large).map(Number), locale)
     const number = (text: string | undefined) => (large(text) ? compact(Number(text)) : text)

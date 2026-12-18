@@ -103,8 +103,8 @@ export interface GraphTransitionOptions {
   diffOnly?: {heights?: ReadonlyMap<string, number>}
   /**
    * Lay out only the revision a held pane shows (`RendererEnvironment.pane`): every frame is that revision, placed in
-   * the union's order as the full transition places it, at the cost of two layouts instead of three. Its `layouts` hold
-   * that revision's alone, so a pane frames what it draws.
+   * the union's order as the full transition places it. Its `layouts` hold that revision's alone, and its `paired` both
+   * revisions', so both panes are framed alike.
    */
   held?: 'before' | 'after'
   /**
@@ -119,6 +119,12 @@ export interface GraphTransitionOptions {
   footer?: boolean
   /** How much taller a row's card is than its kind's in every layout, for rows that draw more (badge rows, say). */
   grow?: ReadonlyMap<string, number>
+  /**
+   * Cards of a fixed height in every layout, whatever their kind, footer, growth or diff text, and whatever their
+   * layer's depth (they take no `layerBands` depth, nor a left-to-right layer's width), such as compact cards
+   * (`compactCard`).
+   */
+  heights?: ReadonlyMap<string, number>
   /**
    * How a relationship is drawn besides its change, such as its kind's color (`GraphCanvasProps.relationshipColor`):
    * routes drawn differently never share a port or a trunk (`LayoutEdge.bundle`), so neither hides the other.
@@ -144,6 +150,12 @@ export interface GraphTransition {
    * them never changes while scrubbing.
    */
   layouts: readonly GraphLayout[]
+  /**
+   * A held pane's (`GraphTransitionOptions.held`): both revisions' own layouts, Before first. The pane is framed to
+   * the larger of them, its own drawing centred across, so side by side's and swipe's panes, each drawing one
+   * revision, fit at one scale and line up at the top.
+   */
+  paired?: readonly GraphLayout[]
   /**
    * Diff mode's static frame: the union layout with every entity and
    * relationship of both revisions at full presence, survivors in their After

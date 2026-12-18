@@ -19,9 +19,8 @@ npm install --save-dev @githubnext/projections-sdk @playwright/test
 ```
 
 The tests run the native `projections` CLI: put it on `PATH` (a dev dependency
-on the CLI package does that under `npx`) or set `PROJECTIONS_CLI`. Node and
-Playwright are needed for the tests only; the CLI and your renderer don't need
-them.
+on the CLI package does that under `npx`) or set `PROJECTIONS_CLI`. Only the
+tests need Node and Playwright.
 
 ## Check every scenario
 
@@ -47,7 +46,8 @@ Build the bundle before the tests. The checks:
   painted as in an unchanged comparison of that revision. Parts marked
   `data-projections-category="<key>"` paint a categorical colour: a palette
   ranked over both revisions is allowed, as long as each key keeps one colour
-  from Before to After.
+  from Before to After; on a striped row (`data-projections-stripe`) its neutral
+  surface reads as the stripe, and other fills still count.
 - `step-holds`: Around each reported step end, and 250 ms later, nothing moves,
   fades or repaints.
 - `highlight-scope`: After each step, only entities that step or an earlier one
@@ -114,9 +114,9 @@ Build the bundle before the tests. The checks:
   chip or tag), all the way round, and the band behind its status words share
   one change hue: never a tinted band on a neutral edge, or a stripe beside the
   edge for one.
-- `card-insets` and `extraction-status`: In one extraction (a comparison's After
-  alone), at full and phone width, each kit card's content is inset alike top
-  and bottom (within 2 px), and no status room (`data-change-footer`) shows.
+- `card-insets` and `extraction-status`: In one extraction and the diff, at full
+  and phone width, kit cards are inset alike top and bottom within 2 px (above
+  any status band), and one extraction shows no `data-change-footer`.
 - `header-counts`, `scope-hidden`: counts match the rows drawn.
 - `quiet-endpoints`: In animated mode, at both endpoints, with the default
   highlighting, no entity shows status text.
@@ -139,6 +139,20 @@ Build the bundle before the tests. The checks:
   a fitted drawing (a zoomable canvas, `data-zoom`, or a kit renderer that fills
   its frame) and where no cards stand on the stage.
 - `stage-frame`: Nothing frames or scrolls inside the stage.
+- `foot-clear`: Content scrolls clear of what the host overlays at the stage's
+  foot (a floating legend and summary, sent as `stage-inset-bottom` and
+  `stage-cover`). In a frame of fixed height under such a band (1280 by 650 px,
+  and 390 by 700 px), in the diff (or the extraction), nothing ends below the
+  frame's height less `stage-inset-bottom` (within 1 px): a document's last
+  entity, card, line of text or content box of a region marked
+  `data-projections-content`, scrolled to its end; a fitted drawing's last
+  entity (`data-zoom`, or a kit renderer that fills its frame) at its fitted
+  scale and, zoomed in through its `zoom-in` action until it scrolls, scrolled
+  to its end; and, scrolled to its start, the unit ending nearest under the foot
+  once the host selects it. The kit's `ContentView` or class `pk-stage` pads a
+  document's end, `useCoveredPadding` and `useScrolledPadding` a fitted
+  drawing's foot, and the kit sets a `scroll-padding-bottom` on the document and
+  on a zoomable canvas, which the SDK's reveal keeps to.
 - `opens-fitted`: A renderer whose canvas zooms (a scroll container marked
   `data-zoom`) opens fitted in a frame of fixed size (full width by 650 px, and
   390 by 700 px, as a tab or a phone shows it): in the diff and its first
@@ -182,32 +196,31 @@ Build the bundle before the tests. The checks:
   stand on it in `color-surface-raised`.
 - `type-scale`: Text uses a font-size token (or 11 px, the floor; never
   smaller), the theme's text or monospace family, and a font-weight token.
-- `spacing`: Padding, margins and gaps are on the space scale (or a 1–2 px
-  hairline; auto margins and percentages are layout, not spacing); corner radii
-  are radius tokens, one less a 1–2 px border, or fully rounded; border widths
-  are border-width tokens.
-- `nested-accents`: Change and accent colors never nest: an element whose
-  background or border (an SVG shape's fill or outline) is a change hue or the
-  accent contains, or has drawn over it inside its shape, no other element
-  painted in one, text and lines included. An item's own status words, icon and
-  marks in its own hue are allowed. Checked in the diff and after the
-  animation's steps (or at progress 0.5), with the host's highlighting on.
-- `dashes-removed`: A dashed line or edge marks a removed item only: every SVG
-  stroke whose dashes are longer than 2 px, and every dashed border or outline,
-  is on or inside something marked removed (`data-change="removed"`, or a
-  `removed` class) or in the removed hue. Dotted lines (dashes of 2 px or less)
-  may mean anything else. Focus rings are exempt. Checked in the extraction, the
-  diff and the animation after each step.
+- `spacing`: Padding, margins and gaps between hard edges (borders, fills,
+  icons) are on the space scale or a 1–2 px hairline (auto and % are layout);
+  text has no hard edge, so spacing beside it may be any length. Radii and
+  border widths are tokens (a radius may be one less a border, or a pill).
+- `nested-accents`: Change hues never stack: a change or accent hue (in any
+  background, border, shadow, text, fill or line) sits on a neutral surface or
+  its own hue, the nearest painted background beneath it; an edge is never one.
+  Checked in the diff and after the animation's steps (or at progress 0.5), with
+  the host's highlighting on.
+- `dashes-removed`: A dashed line or edge marks a removed item only: an SVG
+  stroke with dashes over 2 px, or a dashed border or outline, is on or inside
+  something marked removed (`data-change="removed"`, or a `removed` class) or in
+  the removed hue; dots (2 px or less) may mean anything. Focus rings are
+  exempt. No stroke under a dashed SVG edge (a card's border) shows in its gaps.
+  Checked in the extraction, the diff and each step.
 - `frame-edges`: A box with rounded corners and an edge (a border, or an outline
   inside it) whose painted contents reach a corner draws its edge over them: as
   the kit's frame (`pk-frame`, or a `Group`, which draws its border again above
   its contents), or as an outline its contents sit under. Where a fill's curve
-  meets the edge's, whichever is painted last dilutes the other's antialiased
-  pixels, so an edge painted first is thinner around the curve than along its
-  sides. Its sides hold too: in a rounded frame its rows draw (a data table's),
-  every row across it draws the edge where the others do, and no bordered box
-  inside a frame runs its border against the frame's. Checked in the primary
-  view, in light and dark.
+  meets the edge's, the one painted last dilutes the other's antialiasing. Its
+  sides hold too: in a rounded frame its rows draw (a data table's), every row
+  draws the edge where the others do, no bordered box inside it runs its border
+  against the frame's, and its text keeps off its sides as drawn (a word cut
+  short, to its cut; a line past a scroll edge flush with the frame's, exempt).
+  Checked in the primary view, in light and dark.
 - `region-insets`: A change region (marked `data-change`, filled and edged all
   round, as the kit's `pk-region`) whose text runs to several lines keeps room
   from its edge: at least 2 px above and below its lines, and 4 px before them.
@@ -232,15 +245,15 @@ Build the bundle before the tests. The checks:
   pixel) and the SDK's even icons. Measured on painted HTML boxes centred within
   a pixel in their nearest painted ancestor up to 48 px across, with up to 16 px
   either side; a collapsed table rule counts half to each cell.
-- `text-breaks`: A line breaks only between words: after a space or one of
-  `, . _ / - :`, before a `(`, `[` or `<` that opens an argument list, index or
-  generic, or before a capital that starts a word inside a camelCase name
-  (`order|Service`). A word longer than its line is cut with an ellipsis
-  instead. Read on each pair of lines of a value an SVG drawing wraps itself
-  (marked `data-projections-wrap`, the SDK's `wrapAttribute`), and on HTML
-  identifiers as the browser wraps them (the kit's `BreakableText` puts a break
-  opportunity where a line may break). Checked in the extraction or diff at full
-  and phone width, and at both ends of a progress mode.
+- `text-breaks`: A line breaks only between words (after a space or one of
+  `, . _ / - :`, before an opening `(`, `[` or `<` or a camelCase capital); a
+  longer word, or a hash, is cut with an ellipsis. Read on SVG lines marked
+  `data-projections-wrap` and HTML identifiers, in the extraction or diff at
+  full and phone width, and at both ends of a progress mode.
+- `wrap-before-cut`: Text wraps between its words before it is cut: fails HTML
+  text cut on one line and SVG text cut on fewer than 3 lines (the kit's
+  `titleLines`) though it could break. Status bands, a card's kind line and a
+  `densityCut` with its title pass. Checked where `text-breaks` is.
 - `kind-lines`: A card's kind label (`data-projections-kind`) outranks its note
   (`data-projections-kind-note`): the note gives way first, and a kind still too
   long is cut at its end, never at its start. Checked where `text-breaks` is.
@@ -303,9 +316,10 @@ Build the bundle before the tests. The checks:
   the kit's `ValueChange`, `ValueText`, `SvgValueChange`, `ValueList`,
   `ChangePills`, `MatrixGrid` and graph cards add), nor a `<del>` or `<ins>`. A
   part drawn outside the item, such as a line on a card about a relationship
-  into it, names the items it shows with `changedValueOf(ids)`. Items the diff
-  doesn't draw, bare marks with no text of their own and aggregates such as a
-  fold are passed by.
+  into it, names the items it shows with `changedValueOf(ids)`. Items not drawn,
+  bare marks with no text and aggregates such as a fold are passed by.
+- `change-values`: In diff mode, no changed value is serialized JSON or a list
+  or object over 80 characters: write values with the kit's `formatValue`.
 
 ### Craft notes
 
@@ -373,69 +387,11 @@ Entities are elements with `data-entity-id`; emphasis is measured by comparing
 painted styles, so the checks need no knowledge of your class names. A check
 that doesn't apply (no steps, a single extraction) is skipped with a reason.
 
-## Rings in pixels
+## Pixel tests
 
-`ringGeometry(frame, id, {focused?})` reads a unit's ring geometry (an HTML
-unit's border box and radii, or an SVG unit's marked edge: of several marked
-shapes, the one with the largest painted box, stroke included, so a straight
-line outranks its arrowhead), and
-`ringPixelReport(page, frame, geometry, {ring, clear, offset})` compares a
-picture of the item with the ring shown and hidden (for example with the SDK's
-`style[data-projections-rings]` disabled) along lines across every side and
-corner: the ring must start where the item's painted edge starts (within 0.5 CSS
-px plus half a device pixel; an SVG ring, the edge's own centered stroke, may
-reach half its extra width further out), cover the whole edge band and show on
-every line. Only what is drawn where the item's geometry puts its edge counts as
-that edge, so neighbors, sub-pixel borders of zoomed-out items and labels drawn
-over an outline aren't mistaken for it: a ring may break where the item's own
-edge is hidden too (a side hidden at every line isn't measured), a dashed ring
-may show only on some lines, and an item under 16 CSS px across (`tinyRingItem`)
-need only be ringed. Use them for a renderer's own pixel tests; the harness runs
-them for every built-in renderer and an adversarial fixture, and checks that a
-ring inside or outside its item is still named.
-
-## Optical alignment
-
-`opticalInsets(page, {surface, ink})` measures how far a label's text (`ink`)
-sits from the painted edge of the pill or chip behind it (`surface`, which may
-match several elements painted as one, such as a fill and a hover tint), on each
-side, in CSS px, from rendered pixels rather than box metrics: pictures with and
-without the text give its glyphs' bounds, and without the surface's paint too,
-the surface's; antialiased edges count for the part of them that is covered. To
-align a pill optically, give it a label that starts with a capital E and ends
-with a capital H and check that the space above the E, below it, left of its
-stem and right of the H's right stem match. Take it at a device scale of 2 or
-more, and divide by the drawing's own scale when it is zoomed or fitted.
-
-## Corners in pixels
-
-`cornerReport(page, target, {label, frame, contrast, minRatio, maxRatio})`
-checks a bordered box's rounded corners in pictures of them: the border keeps
-its thickness around each curve, within a quarter CSS px plus half a device
-pixel of its sides (or between them, where the sides differ), no third color
-shows in it and no paint shows outside the curve. That is what a filled band in
-a rounded container breaks when it isn't concentric with it: a header, footer or
-last changed row with square corners covers the inside of the border's curve,
-and one with the container's own radius pokes out past it. Nested radii are the
-container's less the inset. The `target` is a locator (an element's border box,
-radii and solid borders, its solid outline where it has no border, or an SVG
-`rect`'s stroked outline, read by `cornerBox`) or a `CornerBox` of your own. For
-a frame its contents draw (a data table's scroll box, whose heading and rows
-draw its lines), pass `frame`, the line's width; each corner is measured where
-its sides are painted, since a browser may snap a border to whole pixels, and a
-box taller than the view is scrolled for its top and then its bottom corners.
-Dashed outlines and corners no larger than their border are skipped. Take the
-page at a device scale of 2 or more; failing corners' pictures come back in
-`pictures`, to attach.
-
-By default a ray reads the border only where it contrasts with what it edges by
-40 or more; pass `contrast` to read quieter borders (6 reads the divider on a
-raised surface). `minRatio` judges each corner by its arc's mean thickness
-instead of ray by ray: the arc must be at least that fraction of its thinner
-side and at most `maxRatio` (1.6 by default) of its thicker one. That catches
-the thinning a concentric fill still causes, where it dilutes the border's
-antialiased pixels: the harness `frames` spec uses
-`{contrast: 6, minRatio: 0.93}`.
+`ringGeometry` and `ringPixelReport` (rings in pixels), `opticalInsets` (a
+label's optical alignment) and `cornerReport` (rounded corners) judge what a
+renderer paints from pictures of it: see [pixel tests](pixels.md).
 
 ## Your own assertions
 
@@ -474,7 +430,7 @@ test('cards never overlap while scrubbing', async ({page, inspector}) => {
   page after it has started 8 frames, so a spec that loads many scenarios in one
   page stays bounded in memory; page state from before is gone. `checkScenario`
   likewise runs WebKit's checks three at a time, each batch in a fresh stage
-  page.
+  page. Both retry once in a fresh page on `net::ERR_NO_BUFFER_SPACE` (Windows).
 - The handle: `frame` (the renderer document), `iframe`, `subject`,
   `seek(progress, options?)` (resolves after the renderer acknowledges that
   exact progress), `scrub(progresses, check)`, `select(id)`, `hover(id)`,

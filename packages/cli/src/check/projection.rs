@@ -50,7 +50,7 @@ impl Checker<'_> {
             steps.push(step("extract", self.source(), "skip", NARROWED));
             None
         } else {
-            self.extract(&id, &mut steps)
+            self.extract(&id, &mut steps)?
         };
         if let (Some(document), None) = (&extraction, &options.from) {
             steps.push(determinism_step(self.runner, &id, definition, document, options.strict_determinism));
@@ -98,11 +98,11 @@ impl Checker<'_> {
             (_, _) if renderer_failed => {
                 steps.push(skipped("The renderer bundle isn't available".into()));
             }
-            (_, _) if bundle.is_some() && self.renderer_withheld(definition) => steps.push(step(
+            (_, _) if bundle.is_some() && !self.runner.trust => steps.push(step(
                 "render",
                 "Renderer checks",
                 "fail",
-                "The custom renderer is repository code that differs from the default branch's, so it runs only with --trust: pass --trust (in VS Code, trust the workspace), or --no-render to skip its checks",
+                "The custom renderer is repository code, so it runs only with --trust: pass --trust (in VS Code, trust the workspace), or --no-render to skip its checks",
             )),
             (_, Some(Err(error))) => steps.push(skipped(format!("{error:#}. Pass --browser, or --no-render to skip them"))),
             (document, Some(Ok(executable))) => {
@@ -122,20 +122,16 @@ impl Checker<'_> {
         }))
     }
 
-    /// Whether the working tree's custom renderer needs trust that wasn't granted;
-    /// one whose policy can't be read is withheld too.
-    fn renderer_withheld(&self, definition: &Value) -> bool {
-        !self.runner.trust && self.runner.renderer_requires_trust(definition, "working-tree").unwrap_or(true)
-    }
-
-    /// The extraction step: the working tree's extraction, or the supplied one.
-    fn extract(&self, id: &str, steps: &mut Vec<Value>) -> Option<Value> {
+    /// The extraction step: the working tree's extraction, or the supplied one. A supplied file the check can't use
+    /// fails the command, as an input error, rather than the step.
+    fn extract(&self, id: &str, steps: &mut Vec<Value>) -> Result<Option<Value>> {
         let source = self.source();
         let extracted = match &self.options.from {
-            Some(file) => self.runner.supplied(id, file),
+            Some(file) => self.runner.extraction_input(file, Some(id), crate::runtime::Accepted::EXTRACTION),
             None => self.runner.show(id, "working-tree", None),
         };
-        match extracted {
+        Ok(match extracted {
+            Err(error) if error.is::<crate::runtime::InvalidInput>() => return Err(error),
             // At the checked revision a declared input that doesn't exist is a misconfiguration,
             // even though another revision of a comparison may lack it.
             Ok(document) if !crate::artifact::missing_inputs(&document).is_empty() => {
@@ -150,7 +146,7 @@ impl Checker<'_> {
                 steps.push(failed("extract", source, &error));
                 None
             }
-        }
+        })
     }
 
     fn source(&self) -> &'static str {

@@ -74,9 +74,10 @@ example with tests.
     `workspace` or `git-objects`, which has no directory);
   - `exists(path)` and `input_exists(path)`: whether a file or folder is part of
     the revision; `input_exists` records a declared input the revision lacks
-    (and `missing_input(glob)` one that matches nothing), which `serve` writes
-    to the extraction's `missingInputs`, so a revision from before the input was
-    added extracts as empty rather than failing;
+    (and `missing_input(glob)` one that matches nothing), which `serve` adds to
+    the extraction's `missingInputs` (with any it gives, as one sorted set), so
+    a revision from before the input was added extracts as empty rather than
+    failing;
   - `subject_exists(path)` and `subject_matches(glob, files)`: the same for an
     anchor of what the projection describes; `serve` writes `presence`, `absent`
     when no anchor checked exists and `present` otherwise.
@@ -90,6 +91,9 @@ example with tests.
   - `scope()`: the scope the runner enforces, if any;
   - `checkout()`: where the project's installed packages are for this run
     (absent under container isolation and for Git objects);
+  - `cache_directory()`: a custom extractor's own cache directory for its
+    projection, kept across runs and revisions for what it builds and downloads,
+    never its extractions (absent for built-ins and under container isolation);
   - `trusted()` and `require_trust()`: call `require_trust` immediately before
     running ecosystem tools or repository code;
   - `environment(names)`: the base tool environment plus the named variables
@@ -116,6 +120,21 @@ example with tests.
   normalizes an extraction your data holds, such as a fixture, and `review` is
   the Engine's review of a comparison it holds (whether it changed and how many
   changes are reviewable), to record rather than count its `changes`.
+- `database::Emitter` builds a `database/v0` extraction's table → constraint →
+  column graph the way the built-in schema extractors do: it adds tables'
+  columns, constraints (`database::Constraint`) and foreign keys
+  (`database::ForeignKey`), joins them with `contains`, `constrains`,
+  `references` and `foreign-key`, and links only the columns their tables have
+  (`database::Table`). You pass it resolved IDs, evidence and confidence
+  (`database::Origin`); naming and resolution stay in your extractor.
+- `schema`: the protocol and its domain schemas as types, generated from the
+  published JSON Schemas beside the `Value` API, which it doesn't replace:
+  `schema::Request`, `schema::Extraction`, `schema::Entity` and the other
+  messages, and per domain schema each kind's `data` as a record with a
+  constructor that draws the item
+  (`schema::database::column(id, label, &ColumnData {…})`). Records keep the
+  fields they don't know, so what is read is written back unchanged. New code
+  may use either.
 - `Scratch::temporary`: a private build directory in the system's temporary
   directory, removed on drop.
 - With the `testing` feature, `testing::context` and `testing::trusted` build a

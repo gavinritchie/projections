@@ -1,0 +1,7 @@
+decomposed:
+  extractors/scip-file-references:
+    library: [packages/extractors/scip]
+    entry: [packages/extractors/scip-file-references/src/lib.rs]
+    composition: defaults
+    conformance: packages/extractors/scip/tests/extend.rs
+pending: []

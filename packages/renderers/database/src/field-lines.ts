@@ -1,7 +1,8 @@
 // A row's other changed fields as change lines, and which lines the row already shows.
 import type {Entity} from '@githubnext/projections-schemas'
-import {fieldChanges, formatValue, type FieldStatus} from '@githubnext/projections-renderer-kit'
+import {changedDetails, detailsText, fieldChanges, formatChange, formatValue, type FieldStatus} from '@githubnext/projections-renderer-kit'
 import type {ChangeLine} from './change-lines.js'
+import {fieldLabel, fieldLabels} from './field-labels.js'
 
 /** A field's value as the schema writes it: a function default as its call (`cuid(1)`, `now()`), else as extracted. */
 function fieldValue(value: unknown): string {
@@ -20,7 +21,7 @@ function fieldValue(value: unknown): string {
 export const rowShows = (line: ChangeLine, shows: (value: string) => boolean) =>
   line.after !== undefined && !line.list && !line.key.startsWith('field-') && shows(line.after)
 
-/** How a field's line words its change after the field (`default` `added`), by the field presence rule (`fieldStatus`). */
+/** How a field's line words its change (`Default added`, `maxLength` `added`), by the kit's field presence rule (`fieldStatus`). */
 const fieldChangeWords: Readonly<Record<FieldStatus, string>> = {added: 'added', removed: 'removed', modified: 'changed'}
 
 /**
@@ -41,13 +42,15 @@ export function otherFields(before: Entity, after: Entity, said: readonly string
       // The entity's own label, kind and confidence aren't fields here; a `data` field of one of those names is.
       .filter(change => change.source === 'data' && !said.includes(change.key))
       .map(change => {
-        const line = fieldLine(change.key, change.status)
+        const line = fieldLine(change.key, fieldChangeWords[change.status])
         if (change.status === 'added') return {...line, after: fieldValue(change.after)}
         if (change.status === 'removed') return {...line, before: fieldValue(change.before)}
-        // Values that read alike though they differ (`null` and `"null"`) are told apart as JSON.
+        // Values too deep or long to write name the paths that changed in them; values that read alike though they
+        // differ (`null` and `"null"`) are told apart as the kit tells them (`formatChange`), never as JSON.
+        const details = changedDetails(change.before, change.after)
+        if (details) return fieldLine(change.key, detailsText(details))
         const [was, now] = [fieldValue(change.before), fieldValue(change.after)]
-        const alike = was === now
-        return {...line, before: alike ? JSON.stringify(change.before) : was, after: alike ? JSON.stringify(change.after) : now}
+        return was === now ? {...line, ...formatChange(change.before, change.after)} : {...line, before: was, after: now}
       })
   )
 }

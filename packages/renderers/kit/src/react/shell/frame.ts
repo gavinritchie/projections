@@ -84,6 +84,12 @@ export function useSelectable(): boolean {
   return use(Selectable)
 }
 
+/**
+ * The medium the frame is drawn for (`RendererEnvironment.medium`), the SDK's one context, which the host's own views
+ * provide too: `useMedium` reads it, and `Interactive` draws a control or its static form by it.
+ */
+export {Interactive, Medium, useMedium} from '@githubnext/projections-renderer-sdk/react'
+
 export const DiffEmphasis = createContext<number | undefined>(undefined)
 
 /**
@@ -186,6 +192,21 @@ export function useContentAspect(ratio: number | undefined): void {
   useEffect(() => {
     if (ratio !== undefined && Number.isFinite(ratio) && ratio > 0) report(ratio)
   }, [report, ratio])
+}
+
+export const ContentWidth = createContext<(px: number | undefined) => void>(noop)
+
+/**
+ * Reports the frame width, CSS px, that draws the content a renderer fits to its stage whole at its own size, with the
+ * room around it, over the whole transition, so a host that sizes its box to the content (an image that hugs it) can
+ * give the frame that width. `useFitScale` reports it; call this from a renderer that fits content another way, and
+ * not from one whose content fills whatever width it is given. Nothing is reported while `px` is undefined.
+ */
+export function useContentWidth(px: number | undefined): void {
+  const report = use(ContentWidth)
+  useEffect(() => {
+    if (px !== undefined && Number.isFinite(px) && px > 0) report(px)
+  }, [report, px])
 }
 
 /**

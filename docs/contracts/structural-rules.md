@@ -10,11 +10,11 @@ so that it is reported without failing the step.
 
 This page specifies the three documents involved:
 
-| Document     | File                                            | Format                     | Schema                                                                        |
-| ------------ | ----------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------- |
-| Rules file   | `.github/projections/<id>/rules.yaml`           | `projections.rules`        | [`rules/v0.json`](../../packages/schemas/schemas/rules/v0.json)               |
-| Rule tests   | `.github/projections/<id>/rules.test.yaml`      | `projections.rule-tests`   | [`rule-tests/v0.json`](../../packages/schemas/schemas/rule-tests/v0.json)     |
-| Verification | `<id>.verification.json`, beside the extraction | `projections.verification` | [`verification/v0.json`](../../packages/schemas/schemas/verification/v0.json) |
+| Document     | File                                       | Format                     | Schema                                                                        |
+| ------------ | ------------------------------------------ | -------------------------- | ----------------------------------------------------------------------------- |
+| Rules file   | `.github/projections/<id>/rules.yaml`      | `projections.rules`        | [`rules/v0.json`](../../packages/schemas/schemas/rules/v0.json)               |
+| Rule tests   | `.github/projections/<id>/rules.test.yaml` | `projections.rule-tests`   | [`rule-tests/v0.json`](../../packages/schemas/schemas/rule-tests/v0.json)     |
+| Verification | `verifications/<id>.json` in a CI artifact | `projections.verification` | [`verification/v0.json`](../../packages/schemas/schemas/verification/v0.json) |
 
 [Structural verification](../guides/structural-verification.md) is the guide:
 writing a first rule, running it locally and enforcing it in CI. The design and
@@ -225,7 +225,18 @@ Every violation carries a message naming its rule, such as:
 
 A generated message names each entity by its label, as people know it, and by
 its ID only where another entity of the extraction has the same label (or it has
-none). Keys and exceptions always use IDs.
+none). A relationship's message says it with its kind's verb, as people say it,
+then the rule's description as the explanation:
+
+> `@demo/web` depends on `@demo/billing` directly (web-skips-billing). The web
+> app reaches billing only through the API.
+
+The built-in extractors' kinds have verbs (`dependencies` and `depends-on`
+"depend on", `devDependencies` "depend on … in development", `imports`, `calls`
+and so on); a kind without one is named (`` is related to `b` by `wires` ``). A
+transitive `never` violation says the path:
+`` `ui` reaches `db` through `ui` → `api` → `db` (ui-never-reaches-db). `` and
+the description. Keys and exceptions always use IDs.
 
 ## Exceptions
 
@@ -277,8 +288,9 @@ An exception names its violation by IDs, and an ID means the same item only for
 one way of writing IDs. Each built-in extractor has an **identity version**,
 recorded as the extraction's `provenance.extractor.version`, that changes
 whenever a release changes how it writes IDs (`nestjs-di` is at 4,
-`cargo-dependencies`, `dotnet-di` and `spring-di` at 2, the others at 1). The
-rules file records the version its exceptions were recorded against:
+`aspire-app-model`, `cargo-dependencies`, `dotnet-di` and `spring-di` at 2, the
+others at 1). The rules file records the version its exceptions were recorded
+against:
 
 ```yaml
 recorded-with: {extractor: cargo-dependencies, version: '2'}
@@ -392,7 +404,10 @@ witnesses nothing. `projections check -p <id>` runs a projection's rule tests.
   file and enforces its rules; `--json` prints a `projections.enforce` document
   (`cli/enforce/v0.json`) holding a verification document per projection. It
   exits 0 when every projection passes or only warns, and 1 when any fails;
-  `--strict` makes an inconclusive rule fail.
+  `--strict` makes an inconclusive rule fail. `--from FILE` judges a saved
+  extraction (as `show --output` writes it) or extractor output instead of
+  extracting, and exits 2, judging nothing, for a file that is neither or is
+  another projection's ([errors](../runner/commands.md#errors)).
 - `projections enforce --record` rewrites the working tree's rules files from a
   canonical, fully covered evaluation, keeping comments and order: it removes
   stale entries, moves renamed ones, lowers loose budgets and writes
@@ -406,12 +421,12 @@ witnesses nothing. `projections check -p <id>` runs a projection's rule tests.
   fails like the projection's enforcement.
 - `projections show --all`, which the GitHub Action runs, carries each
   projection's verification document in its batch, and the Action writes it to
-  `projections/<id>.verification.json` in the artifact, records it in the
-  manifest, and fails the job when one fails (its `enforce` input).
+  `verifications/<id>.json` in the artifact, records it in the manifest, and
+  fails the job when one fails (its `enforce` input).
 
 ## The verification document
 
-The projection step writes a verification document beside each extraction it
+The projection step writes a verification document with each extraction it
 enforces rules on:
 
 ```json
@@ -421,7 +436,7 @@ enforces rules on:
   "projection": "self-topology",
   "revision": "4f1c…",
   "extraction": {"digest": "sha256:…", "inputs": {}, "canonicalInputs": true, "completenessDeclared": false},
-  "rules": {"path": ".github/projections/self-topology.rules.yaml", "digest": "sha256:…"},
+  "rules": {"path": ".github/projections/self-topology/rules.yaml", "digest": "sha256:…"},
   "exceptions": {"current": true, "recordedWith": null, "extractor": null},
   "selectors": {"engine": {"collection": "entities", "description": "…", "matched": 5, "unmatchedGlobs": []}},
   "enforcement": "pass",

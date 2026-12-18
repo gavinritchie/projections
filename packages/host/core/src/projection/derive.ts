@@ -1,7 +1,8 @@
 // The projection as a function of its state and the embedder's options: `read` derives the whole controller, and
 // `settle` the state changes a render implies (a new subject starts over; a renderer's declared controls take the
 // definition's defaults). Both are pure, so React may render and discard a read; only `commit` keeps what one used.
-import {isControlValue, type AnnotationMark, type SummaryItem} from '@githubnext/projections-renderer-sdk/protocol'
+import {noChangesWords} from '@githubnext/projections-renderer-sdk/presentation'
+import {isControlValue, type AnnotationMark, type RendererOptions, type SummaryItem} from '@githubnext/projections-renderer-sdk/protocol'
 import type {RendererFrame} from '../frame.js'
 import {type ComparisonMode, type Side, twoPaneMode} from '../modes.js'
 import {type Variation, type ViewSubject, subjectRows, subjectVariation} from '../model.js'
@@ -15,7 +16,7 @@ import {resolveTarget, rowTargets, type ProjectionSelection, type ProjectionTarg
 import {themeStyle} from '../theme.js'
 import {resolveSummaryFilter, rowViolations, verificationAnnotations, verificationView} from '../verification.js'
 import {type RequestChange, type ValueOf, speedRange, unit} from './controllable.js'
-import {createHostEnvironment, noMedia, type Media} from './environment.js'
+import {createHostEnvironment, mediumOf, noMedia, viewSelectable, type Media} from './environment.js'
 import {bothPanesDrawn, createRowFilter, filterActions, filterState} from './filtering.js'
 import {initialInteraction, type Interaction, type InteractionEvent} from './interaction.js'
 import {createMemos} from './memo.js'
@@ -194,6 +195,7 @@ export function createDerive(primitives: ProjectionPrimitives) {
   const rowFilter = createRowFilter()
   const payloadsOf = createRendererPayloads()
   const valuesOf = createControlValues(memos)
+  const frameOptions = byValue<RendererOptions>()
   const stageOf = createStageBinding(memos, primitives.stage)
   const rowsOf = memo(subjectRows)
   const variationOf = byValue<Variation | undefined>()
@@ -216,6 +218,8 @@ export function createDerive(primitives: ProjectionPrimitives) {
   const presenceOf = memo(viewPresence)
   const selectionFor = memo(selectionOf)
   const pathsOf = memo(selectedPaths)
+  const nounOf = byValue<NonNullable<ProjectionOptions['presentation']>['noun']>()
+  const noChangesOf = memo((title: string, noun: NonNullable<ProjectionOptions['presentation']>['noun']) => noChangesWords({title, noun}))
 
   function read(base: ProjectionState, options: ProjectionOptions): Read {
     const state = settled(base, options, basics)
@@ -232,7 +236,7 @@ export function createDerive(primitives: ProjectionPrimitives) {
     const changesScope = !renderer || !capabilities || Boolean(capabilities.changesScope && capabilities.filter)
     const filters = filterState(comparing, value, changesScope)
     // Where nothing can be selected, nothing is: the views and the frames agree on no selection.
-    const selectable = options.selectable !== false
+    const selectable = viewSelectable(options)
     const selectedId = selectable ? value('selectedId') : null
     const {position, progress, toPosition, nextStep, previousStep} = timing
     const plan: PlaybackRun = {
@@ -294,12 +298,15 @@ export function createDerive(primitives: ProjectionPrimitives) {
       latest().onAnnotationActivate?.({rowId, targets: row ? rowTargets(row, subject) : [], annotations: placed.byRow.get(rowId) ?? []})
     }
     const seek = (to: number) => playback().seek(to)
-    const stage = stageOf(payloads, controlValues, state.action, filter, interaction.anchors, selectedPath, annotationMarks)
+    const metrics = options.presentation?.rendererOptions?.metrics
+    const settingsForFrame = Array.isArray(metrics) ? frameOptions({...controlValues, metrics}) : controlValues
+    const stage = stageOf(payloads, settingsForFrame, state.action, filter, interaction.anchors, selectedPath, annotationMarks)
 
     const controller: ProjectionController = {
       subject,
       comparing,
       projection,
+      noChanges: noChangesOf(projection.title, nounOf(options.presentation?.noun)),
       rows,
       visibleRows,
       selectedRow: selectedId === null ? undefined : rows.find(row => row.id === selectedId),
@@ -347,6 +354,7 @@ export function createDerive(primitives: ProjectionPrimitives) {
       summaryFilter: filters.summaryFilter,
       connector: value('connector'),
       selectable,
+      medium: mediumOf(options),
       search: filters.search,
       selectedId,
       selection,

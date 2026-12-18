@@ -102,10 +102,15 @@ trait implementations—including auto traits (`Send`, `Sync`, `Unpin`,
 IDs use public paths (`rust:throttle::Limiter::check`,
 `rust:throttle::Limiter: Send`), so moving a definition between files without
 changing its public path produces no diff, while a type losing `Send` appears as
-a removed implementation. Blanket implementations and `#[doc(hidden)]` items are
-excluded. Each item also stores contract metadata (`#[non_exhaustive]`, private
-fields, defaults, `repr`, function qualifiers) used by the `api-compatibility`
-rules.
+a removed implementation. An implementation is listed once, under the type that
+implements it, even though rustdoc also lists it under each crate type its
+trait's arguments name: `impl From<Router> for Nested` is `Nested`'s alone. One
+for a reference, a `Box` or a `Pin` of the type, or for a foreign type, is
+listed under the crate type it names, with the implementing type in its ID
+(`rust:throttle::Limiter: From<Limiter> for String`). Blanket implementations
+(for `T`, `&T`, `Box<T>` or `Pin<T>`) and `#[doc(hidden)]` items are excluded.
+Each item also stores contract metadata (`#[non_exhaustive]`, private fields,
+defaults, `repr`, function qualifiers) used by the `api-compatibility` rules.
 
 A re-export of another crate is documented in one of two ways. Glob re-exports
 (`pub use inner::*` or `pub use inner::module::*`), such as a facade crate over
@@ -168,6 +173,18 @@ entities.
 
 <!-- end generated: inputs -->
 
+## Extending it with your conventions
+
+The built-in is composable: it is composed from the public
+[`rust-api`](../../../packages/extractors/rust-api/README.md) library. When your
+team marks API that isn't covered by its compatibility promise in ways rustdoc
+doesn't model (a doc comment that starts with `**Unstable:**`, a `__private`
+module, an experimental type), add the convention as a pass that reads each
+declaration's rustdoc item and keeps, drops or annotates it. You write this in a
+small typed program, run as a custom extractor, without forking the built-in;
+every other declaration is the built-in's, under the same ID. See
+[Extending](../../../packages/extractors/rust-public-api/README.md#extending).
+
 ## What a comparison shows
 
 The [`api`](../renderers/api.md) renderer displays every item and its signature
@@ -183,11 +200,10 @@ The summary bar tallies declarations and deltas (`36 declarations +10 −1 ~6`).
 ### Classify changes as breaking
 
 The default comparator tells you _that_ an item changed. To see whether a change
-is major, minor, or patch, use the `api-compatibility` comparator file that
-ships with Projections. Copy
-[`api-compatibility.comparator.yaml`](../../../packages/comparators/api-compatibility/api-compatibility.comparator.yaml)
-into the projection's folder as `comparator.yaml` and reference it in your
-projection definition:
+is major, minor, or patch, name the built-in
+[`api-compatibility`](../../../packages/comparators/api-compatibility/README.md)
+comparator, which ships with the CLI. `projections explore` proposes this
+extractor with it, so an adopted definition already names it:
 
 ```json
 {
@@ -196,7 +212,7 @@ projection definition:
   "extractor": "rust-public-api",
   "renderer": "api",
   "inputs": {"toolchain": "nightly-2026-09-17"},
-  "comparator": ".github/projections/api/comparator.yaml"
+  "comparator": "api-compatibility"
 }
 ```
 
@@ -234,6 +250,7 @@ for the complete rule list.
 
 ```json
 {
+  "comparator": "api-compatibility",
   "execution": {
     "environment": [
       "HOME",
@@ -263,6 +280,9 @@ for the complete rule list.
 
 - Each projection covers one crate, one feature set, and the host machine's
   target platform; items behind other features or `cfg` flags aren't included.
+- Markers your team gives its API (an unstable doc comment, a `__private`
+  module) don't change what is public, unless you add them as a convention (see
+  [Extending](#extending-it-with-your-conventions)).
 - Compatibility checks reproduce the Cargo SemVer reference rules over rustdoc's
   output rather than running cargo-semver-checks directly, so generic bound
   changes and layout details beyond `repr` come back as `unknown`, and Cargo
@@ -308,8 +328,9 @@ Before writing one from scratch, check the built-in options: `package`,
 `features`, `allFeatures`, `noDefaultFeatures`, `rustflags`, and `rustdocflags`
 control what gets documented, and `rustdocJson` lets you reuse JSON your CI
 already builds. If you want different breaking-change rules (for instance, a
-pre-1.0 policy), copy and edit `api-compatibility.comparator.yaml`; to visualize
-the API differently, keep this extractor and write a custom renderer.
+pre-1.0 policy), copy `api-compatibility.comparator.yaml` into the repository,
+edit it and name its path as the comparator; to visualize the API differently,
+keep this extractor and write a custom renderer.
 
 **In VS Code**, open the Projections view, select **+ New Projection…**, choose
 **Write a custom extractor, renderer or comparator** › **Custom extractor** (or

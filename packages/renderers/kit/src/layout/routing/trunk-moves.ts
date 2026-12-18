@@ -3,7 +3,8 @@ import {trackSpacing} from '../../routes/tracks.js'
 import {straightRuns} from '../geometry.js'
 import type {RoutingContext, Segment} from './context.js'
 import {fitsBands, moveRun, runAt, type Run} from './runs.js'
-import {trunkMoveStep} from '../../constants.js'
+import {drawnAs, placedTrunkKey, portKey, spansOverlap} from './keys.js'
+import {positionTolerance, trunkMoveFailures, trunkMoveStep} from '../../constants.js'
 
 /** Each segment's port, while its start stays the same point. */
 const ports = new WeakMap<Segment, {start: Segment['start']; port: string}>()
@@ -32,10 +33,10 @@ export function moveTrunksOff(ctx: RoutingContext, all: readonly Segment[], runs
     .filter(segment => !segment.band && !!segment.route)
     .flatMap(segment =>
       straightRuns(segment.route!)
-        .filter(run => Math.abs(along(run.to) - along(run.from)) < 0.01)
+        .filter(run => Math.abs(along(run.to) - along(run.from)) < positionTolerance)
         .map(run => ({
           port: portOf(segment),
-          bundle: segment.bundle ?? '',
+          bundle: drawnAs(segment),
           along: along(run.from),
           low: Math.min(across(run.from), across(run.to)),
           high: Math.max(across(run.from), across(run.to)),
@@ -43,8 +44,7 @@ export function moveTrunksOff(ctx: RoutingContext, all: readonly Segment[], runs
     )
   // A trunk moves as one: every route leaving its port the same way turns at the same place.
   const middleOf = (segment: Segment) => runAt(ctx, segment)
-  const trunkOf = (segment: Segment) =>
-    `${segment.start.x.toFixed(1)},${segment.start.y.toFixed(1)},${runs.get(segment)!.sign},${middleOf(segment).toFixed(0)}`
+  const trunkOf = (segment: Segment) => placedTrunkKey(segment.start, runs.get(segment)!.sign, middleOf(segment))
   const groups = new Map<string, Segment[]>()
   for (const segment of banded) groups.set(trunkOf(segment), [...(groups.get(trunkOf(segment)) ?? []), segment])
   for (const trunk of groups.values()) {
@@ -55,7 +55,7 @@ export function moveTrunksOff(ctx: RoutingContext, all: readonly Segment[], runs
         .filter(segment => !trunk.includes(segment))
         .map(segment => ({
           port: portOf(segment),
-          bundle: segment.bundle ?? '',
+          bundle: drawnAs(segment),
           along: middleOf(segment),
           low: runs.get(segment)!.low,
           high: runs.get(segment)!.high,
@@ -69,7 +69,7 @@ export function moveTrunksOff(ctx: RoutingContext, all: readonly Segment[], runs
       if (list) list.push(other)
       else tracks.set(track, [other])
     }
-    const members = trunk.map(segment => ({run: runs.get(segment)!, port: portOf(segment), bundle: segment.bundle ?? ''}))
+    const members = trunk.map(segment => ({run: runs.get(segment)!, port: portOf(segment), bundle: drawnAs(segment)}))
     // Beside another's run (`hiding`: only one drawn differently, which it would hide or be hidden under).
     const close = (position: number, hiding = false) => {
       const track = Math.floor(position / trackSpacing)
@@ -79,15 +79,15 @@ export function moveTrunksOff(ctx: RoutingContext, all: readonly Segment[], runs
           other =>
             other.port !== port &&
             (!hiding || other.bundle !== bundle) &&
-            Math.abs(other.along - position) < trackSpacing - 0.01 &&
-            Math.min(other.high, run.high) - Math.max(other.low, run.low) > 2,
+            Math.abs(other.along - position) < trackSpacing - positionTolerance &&
+            spansOverlap(other, run),
         ),
       )
     }
     const now = Math.min(...trunk.map(middleOf))
     // Every member at the trunk's place (the earliest of them), or the whole trunk moved off a neighbour's run.
     const place = (position: number, alike = false) =>
-      trunk.every(segment => Math.abs(middleOf(segment) - position) < 0.01 || moveRun(ctx, segment, position, {alike}))
+      trunk.every(segment => Math.abs(middleOf(segment) - position) < positionTolerance || moveRun(ctx, segment, position, {alike}))
     if (!close(now)) {
       place(now)
       continue
@@ -97,7 +97,7 @@ export function moveTrunksOff(ctx: RoutingContext, all: readonly Segment[], runs
     // place that can't be turned in, or that crosses more, fails alike a hair away).
     const search = (free: (position: number) => boolean, alike: boolean) => {
       const failed: number[] = []
-      for (let step = trunkMoveStep; step <= span && failed.length < 6; step += trunkMoveStep) {
+      for (let step = trunkMoveStep; step <= span && failed.length < trunkMoveFailures; step += trunkMoveStep) {
         for (const position of [now + step, now - step]) {
           if (failed.some(other => Math.abs(other - position) < trackSpacing / 2) || !fitsBands(ctx, trunk, position)) continue
           if (!free(position)) continue
@@ -119,7 +119,7 @@ export function moveTrunksOff(ctx: RoutingContext, all: readonly Segment[], runs
 function portOf(segment: Segment): string {
   const known = ports.get(segment)
   if (known?.start === segment.start) return known.port
-  const port = `${segment.start.x.toFixed(1)},${segment.start.y.toFixed(1)}`
+  const port = portKey(segment.start)
   ports.set(segment, {start: segment.start, port})
   return port
 }

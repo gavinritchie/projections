@@ -1,7 +1,7 @@
 {
   "name": "projections-vscode",
   "displayName": "Projections",
-  "version": "0.4.0",
+  "version": "0.8.0",
   "private": true,
   "license": "MIT",
   "description": "See the systems in your codebase, and how a change reshapes them: the Projections Inspector, Explore, Adopt and Add to CI in VS Code, backed by the projections CLI",
@@ -44,6 +44,10 @@
     "workspaceContains:**/*.comparator.yml",
     "workspaceContains:**/.github/projections/*/comparator.{yaml,yml}",
     "workspaceContains:**/.projections/*/comparator.{yaml,yml}",
+    "workspaceContains:**/*.rules.yaml",
+    "workspaceContains:**/*.rules.yml",
+    "workspaceContains:**/*.rules.test.yaml",
+    "workspaceContains:**/*.rules.test.yml",
     "workspaceContains:.github/projections/*/projection.json",
     "workspaceContains:.projections/*/projection.json",
     "workspaceContains:.github/projections/*.json",
@@ -146,6 +150,12 @@
         "title": "Refresh",
         "category": "Projections",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "projections.enforceRules",
+        "title": "Enforce Structural Rules",
+        "category": "Projections",
+        "icon": "$(projections-rules)"
       },
       {
         "command": "projections.adoptCandidate",
@@ -368,6 +378,13 @@
         "default": {
           "fontPath": "./media/icons/projections-icons.woff",
           "fontCharacter": "\\E003"
+        }
+      },
+      "projections-rules": {
+        "description": "A projection's structural rules: three arcs ringing the extraction's dot.",
+        "default": {
+          "fontPath": "./media/icons/projections-icons.woff",
+          "fontCharacter": "\\E004"
         }
       }
     },
@@ -858,8 +875,8 @@
         "tags": [
           "projections"
         ],
-        "userDescription": "List the projections this repository defines (in .github/projections or .projections): each one's ID, title, extractor, renderer and comparator, whether it runs repository code (and so needs trust), and definition files that are invalid, with their errors.",
-        "modelDescription": "List the projections this repository defines (in .github/projections or .projections): each one's ID, title, extractor, renderer and comparator, whether it runs repository code (and so needs trust), and definition files that are invalid, with their errors. Call it first to learn the projection IDs the other tools take. Runs nothing.",
+        "userDescription": "List the projections this repository defines (in .github/projections or .projections): each one's ID, title, extractor, renderer and comparator, whether it runs repository code (and so needs trust), and definition files that are invalid, with their errors; then the built-in projections that apply here but aren't adopted (explore describes them).",
+        "modelDescription": "List the projections this repository defines (in .github/projections or .projections): each one's ID, title, extractor, renderer and comparator, whether it runs repository code (and so needs trust), and definition files that are invalid, with their errors; then the built-in projections that apply here but aren't adopted (explore describes them). Call it first to learn the projection IDs the other tools take. Runs nothing.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -1166,13 +1183,13 @@
         "tags": [
           "projections"
         ],
-        "userDescription": "Describe a built-in part a projection definition can use: an extractor (what it reads, its schema, its inputs, its default renderer, whether it runs repository code, and a definition template), a renderer (the schemas it accepts, the names it answers to and its comparison modes) or the comparator (the default one's options, and rules).",
-        "modelDescription": "Describe a built-in part a projection definition can use: an extractor (what it reads, its schema, its inputs, its default renderer, whether it runs repository code, and a definition template), a renderer (the schemas it accepts, the names it answers to and its comparison modes) or the comparator (the default one's options, and rules). Without id, lists the built-ins of that part.",
+        "userDescription": "Describe a built-in part a projection definition can use: an extractor (what it reads, its schema, its inputs, its default renderer, whether it runs repository code, and a definition template), a renderer (the schemas it accepts, the names it answers to and its comparison modes) or a comparator (the default one's options, custom comparator files, and the built-in api-compatibility).",
+        "modelDescription": "Describe a built-in part a projection definition can use: an extractor (what it reads, its schema, its inputs, its default renderer, whether it runs repository code, and a definition template), a renderer (the schemas it accepts, the names it answers to and its comparison modes) or a comparator (the default one's options, custom comparator files, and the built-in api-compatibility). Without id, lists the built-ins of that part.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
             "id": {
-              "description": "The built-in's ID or name (for a comparator: default or custom); omit to list them",
+              "description": "The built-in's ID or name (for a comparator: default, custom or api-compatibility); omit to list them",
               "maxLength": 100,
               "minLength": 1,
               "type": "string"
@@ -1395,9 +1412,21 @@
               "type": "string"
             },
             "height": {
-              "description": "Viewport height in CSS pixels, the most the image is: it is as tall as its card, which hugs the content; default the current view's, else 800",
+              "description": "The image's height in CSS pixels, exactly: the card fills it, and taller content is scaled down to fit. Not with maxHeight",
               "maximum": 1600,
               "minimum": 240,
+              "type": "integer"
+            },
+            "maxHeight": {
+              "description": "The most the image's height is, in CSS pixels: it hugs the content up to this; default the current view's, else as tall as the content. Not with height",
+              "maximum": 1600,
+              "minimum": 240,
+              "type": "integer"
+            },
+            "maxWidth": {
+              "description": "The most the image's width is, in CSS pixels: it hugs the content up to this. Not with width",
+              "maximum": 2560,
+              "minimum": 320,
               "type": "integer"
             },
             "mode": {
@@ -1442,7 +1471,7 @@
               "type": "string"
             },
             "width": {
-              "description": "Viewport width in CSS pixels; default the current view's, else 1280",
+              "description": "The image's width in CSS pixels, exactly: wider content is scaled down to fit; default the current view's, else as wide as the content. Not with maxWidth",
               "maximum": 2560,
               "minimum": 320,
               "type": "integer"
@@ -1609,14 +1638,15 @@
     "test:vscode": "node test/smoke/run.mjs",
     "screenshots": "node scripts/screenshots/screenshots.mjs",
     "screenshots:rules": "node scripts/screenshots/rules-screenshots.mjs",
+    "screenshots:structural-rules": "node scripts/screenshots/structural-rules-screenshots.mjs",
     "screenshots:jobs": "node scripts/screenshots/jobs-screenshots.mjs",
     "screenshots:new-projection": "node scripts/screenshots/new-projection-screenshots.mjs"
   },
   "dependencies": {
-    "@githubnext/projections-host-vscode": "0.4.0",
-    "@githubnext/projections-inspector": "0.4.0",
-    "@githubnext/projections-machine": "0.4.0",
-    "@githubnext/projections-schemas": "0.4.0"
+    "@githubnext/projections-host-vscode": "0.8.0",
+    "@githubnext/projections-inspector": "0.8.0",
+    "@githubnext/projections-machine": "0.8.0",
+    "@githubnext/projections-schemas": "0.8.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

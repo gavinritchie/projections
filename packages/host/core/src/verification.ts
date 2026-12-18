@@ -10,7 +10,7 @@ import {
   type VerificationViolation,
 } from '@githubnext/projections-schemas'
 import {rowTitles, type Row, type ViewSubject} from './model.js'
-import type {SummaryFilter} from './summary.js'
+import {sameSummaryFilter, type SummaryFilter} from './summary.js'
 import {rowTargets, targetResolver, type ProjectionTarget, type TargetAnnotation} from './targets/target.js'
 
 /** One violation of one rule, as the host shows it. */
@@ -94,6 +94,8 @@ function exceptionsText(count: number): string {
 }
 
 const outdatedText = 'exceptions need re-recording'
+/** `outdatedText` as it starts a sentence, written out. */
+const outdatedStart = 'Exceptions need re-recording'
 
 /** Whether nothing the verification found keeps its rules from passing. */
 export function verificationPasses(view: VerificationView): boolean {
@@ -114,7 +116,7 @@ export function verificationStatus(view: VerificationView): string {
   if (view.violations > 0) return violationsText(view.violations)
   if (view.unjudged.length > 0) return unjudgedText(view.unjudged)
   if (view.exceptionProblems.length > 0) return exceptionsText(view.exceptionProblems.length)
-  if (outdated(view)) return 'Exceptions need re-recording'
+  if (outdated(view)) return outdatedStart
   return standingText(view)
 }
 
@@ -126,15 +128,15 @@ export function verificationSentence(view: VerificationView): string {
   if (verificationPasses(view)) {
     return `Every rule passes${view.excepted > 0 ? `, with ${exceptedText(view.excepted)}` : ''}.`
   }
-  const parts = [
+  // Each part but the outdated exceptions starts with its count, so only they need a sentence's first word.
+  const counted = [
     ...(view.violations > 0 ? [violationsText(view.violations)] : []),
     ...(view.excepted > 0 ? [`${view.excepted.toLocaleString()} excepted`] : []),
     ...(view.unjudged.length > 0 ? [unjudgedText(view.unjudged)] : []),
     ...(view.exceptionProblems.length > 0 ? [exceptionsText(view.exceptionProblems.length)] : []),
-    ...(outdated(view) ? [outdatedText] : []),
   ]
-  const sentence = parts.join(', ') || standingText(view)
-  return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`
+  const parts = [...counted, ...(outdated(view) ? [counted.length ? outdatedText : outdatedStart] : [])]
+  return `${parts.join(', ') || standingText(view)}.`
 }
 
 /** What a document's or a rule's enforcement means, in words. */
@@ -310,4 +312,30 @@ export function resolveSummaryFilter(
 ): SummaryFilter | null {
   if (!filter?.violations) return filter
   return view ? {kinds: [], ids: [...violating], violations: true} : null
+}
+
+/** A violation's standing in words, so it never rests on its muted colour alone: excepted, advisory or required. */
+export function violationStanding(violation: RuleViolation): string {
+  if (violation.excepted) return 'Excepted'
+  return violation.level === 'advisory' ? 'Advisory' : 'Required'
+}
+
+/** An exception that no longer fits the extraction, in a word. */
+export const exceptionProblemWords: Record<ExceptionProblem['problem'], string> = {stale: 'Stale', moved: 'Moved', loose: 'Loose'}
+
+/** Whether a verification's figure shows its violations toggle (with violating items, or while its filter is on), and whether it is pressed. */
+export function verificationToggle(filter: SummaryFilter | null | undefined, violating: number): {pressed: boolean; filterable: boolean} {
+  const pressed = sameSummaryFilter(filter, violationsFilter)
+  return {pressed, filterable: violating > 0 || pressed}
+}
+
+/**
+ * What a verification's figure shows, for a summary bar's sizing key (`useSummaryFit`): the bar measures again
+ * whenever it changes, whether the toggle appears, presses or the status reads differently. `toggle` is read only
+ * with a verification, as a bar without one needn't know its items.
+ */
+export function verificationFigureKey(view: VerificationView | undefined, toggle: () => {pressed: boolean; filterable: boolean}): string {
+  if (!view) return ''
+  const {pressed, filterable} = toggle()
+  return [filterable ? violationsText(view.violations) : verificationStatus(view), filterable, pressed, verificationPasses(view)].join('/')
 }

@@ -21,6 +21,16 @@ internal static class Constants
     /// <summary>The diagnostic listener whose HostBuilding and HostBuilt events stop a minimal host.</summary>
     public const string HostingListener = "Microsoft.Extensions.Hosting";
 
+    /// <summary>
+    /// The prefixes of the environment variables every .NET host reads as its own configuration, which comes before
+    /// appsettings.json and every other source the application adds: a value set this way is its lowest-priority
+    /// configuration. `DOTNET_` is the generic and minimal hosts', `ASPNETCORE_` the web hosts'.
+    /// </summary>
+    public static readonly string[] HostConfigurationPrefixes = ["DOTNET_", "ASPNETCORE_"];
+
+    /// <summary>The separator a configuration key's sections take in an environment variable's name (`Section__Key`).</summary>
+    public const string EnvironmentSectionSeparator = "__";
+
     public const string JsonElementType = "System.Text.Json.JsonElement";
     public const string JsonDocumentType = "System.Text.Json.JsonDocument";
     public const string JsonDocumentOptionsType = "System.Text.Json.JsonDocumentOptions";
@@ -46,4 +56,41 @@ internal static class Constants
 
     /// <summary>The most exceptions of a failure's chain the summary names.</summary>
     public const int FailureCauses = 8;
+
+    /// <summary>
+    /// An anonymous factory function, in its registration's ID (`…::Services:lambda`) and as it reads (see
+    /// <see cref="AnonymousFactoryLabel"/>).
+    /// </summary>
+    public const string AnonymousFactory = "lambda";
+
+    /// <summary>How an anonymous factory reads, given the member whose body declares it: `lambda in Composition.Services`.</summary>
+    public const string AnonymousFactoryLabel = AnonymousFactory + " in {0}";
+
+    /// <summary>The owner of a factory with no declaring type (a compiled expression), in its registration's ID.</summary>
+    public const string DynamicFactoryOwner = "<dynamic>";
+
+    /// <summary>
+    /// Characters that only compiler-generated names hold, never a C#, Visual Basic or F# identifier: C#'s closures and
+    /// functions (`&lt;&gt;c__DisplayClass18_0`, `&lt;Services&gt;b__3_0`), Visual Basic's (`_Closure$__1`) and F#'s
+    /// (`Services@23`).
+    /// </summary>
+    public static readonly char[] GeneratedNameCharacters = ['<', '$', '@'];
+
+    /// <summary>The key of a service registered without one, in its ID (`service:…:unkeyed`) and as it reads.</summary>
+    public const string Unkeyed = "unkeyed";
+
+    /// <summary>A registration that binds its service to an implementation type the container constructs.</summary>
+    public const string TypeRegistration = "type";
+
+    /// <summary>A registration that binds its service to an instance that already exists.</summary>
+    public const string InstanceRegistration = "instance";
+
+    /// <summary>A registration that binds its service to a factory, which is never invoked.</summary>
+    public const string FactoryRegistration = "factory";
+
+    /// <summary>
+    /// The variable naming what the helper reads (`dotnet-public-api`, `dotnet-di` or `efcore-schema`), which the
+    /// extractor sets: an extension that composes a built-in's library is a custom extractor with an ID of its own.
+    /// </summary>
+    public const string ExtractorVariable = "PROJECTIONS_DOTNET_EXTRACTOR";
 }

@@ -1,3 +1,4 @@
+import {maxApiPath} from '../constants.ts'
 /*
  * Comparator tests (`comparator.test.yaml`, `*.comparator.test.yaml`) as the backend lists and runs them (`GET
  * /api/comparator-tests`, `POST /api/comparator-tests/run`; see the runner documentation's "Comparator tests"), mapped
@@ -26,10 +27,15 @@ export interface ListedCase {
   location?: TestLocation
 }
 
-/** One test file, as `GET /api/comparator-tests` lists it. */
+/**
+ * One test file, as `GET /api/comparator-tests` or `GET /api/rule-tests` lists it: a comparator's tests, or a
+ * projection's structural rule tests (`rules.test.yaml`).
+ */
 export interface ListedFile {
   path: string
-  /** The comparator file the tests are beside. */
+  /** Comparator tests, or rule tests. */
+  kind: 'comparator' | 'rules'
+  /** The comparator file the tests are beside, or the rules file the rule tests test. */
   comparator: string
   projections: string[]
   cases: ListedCase[]
@@ -63,10 +69,17 @@ export interface FileResult {
   cases: CaseResult[]
   written: string[]
   diagnostics: TestDiagnostic[]
+  /** Rule tests: each rule no case shows firing, or with no conforming witness, at its place in the rules file. */
+  coverage: TestDiagnostic[]
 }
 
 export const listPath = '/api/comparator-tests'
 export const runPath = '/api/comparator-tests/run'
+/** A projection's structural rule tests, listed and run as comparator tests are. */
+export const ruleTestsListPath = '/api/rule-tests'
+export const ruleTestsRunPath = '/api/rule-tests/run'
+/** The run route of a kind of test file. */
+export const runPaths = {comparator: runPath, rules: ruleTestsRunPath} as const satisfies Record<ListedFile['kind'], string>
 
 export const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
@@ -83,7 +96,7 @@ export function repositoryPath(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     value.length > 0 &&
-    value.length <= 4096 &&
+    value.length <= maxApiPath &&
     !value.startsWith('/') &&
     !value.includes('\\') &&
     !/^[a-zA-Z]:/u.test(value) &&

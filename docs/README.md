@@ -15,13 +15,18 @@ to the next page you're likely to need.
    see [the VS Code extension](setup/install.md#the-vs-code-extension).
 2. [Build your first projection](setup/first-projection.md) for something unique
    to your codebase, then [add Projections to CI](setup/ci.md) using the GitHub
-   Action.
+   Action. To show reviewers what a pull request changes, add
+   [pull request comments](setup/pull-request-comments.md), and
+   [pull request artifacts](setup/pull-request-artifacts.md) for an interactive
+   viewer in the pull request's **Artifacts** tab.
 3. [Run projections locally](runner.md) to learn every CLI workflow, including
    `explore`, `show`, `compare`, `check`, image export, and the GitHub CLI
    extension.
 4. Read the [how-it-works guide](guides/how-it-works.md) to see how projections,
    extractors, comparators, and renderers fit together and how to customize each
-   one.
+   one. If you'd rather draw what changed yourself, as a Mermaid diagram in a
+   pull request comment say, see
+   [draw a comparison as Mermaid](guides/mermaid.md).
 5. Check [support and compatibility](guides/support.md) and the
    [security architecture](guides/security.md) for supported platforms and
    execution boundaries.
@@ -66,7 +71,9 @@ the same tasks: [explore](agents/explore.md), [install](agents/install.md),
   [graphs](guides/renderer-kit-graphs.md) and
   [components](guides/renderer-kit-components.md),
   [type and values](guides/renderer-kit-type.md),
-  [tables](guides/renderer-kit-tables.md), and
+  [tables](guides/renderer-kit-tables.md),
+  [identical changes](guides/renderer-kit-change-groups.md),
+  [edge labels](guides/renderer-kit-edge-labels.md), and
   [change emphasis](guides/change-emphasis.md)), and the
   [renderer SDK guide](guides/renderer-sdk.md). When you need API details, check
   the [renderer kit API](reference/renderer-kit.md), the
@@ -96,6 +103,7 @@ single renderer and comparator can work for all of them:
   plans and Azure what-if results into a single resource graph.
 - [One model for runtime security policies](models/runtime-policy-model.md)
 - [One model for agentic workflows](models/agentic-workflow-model.md)
+- [One model for Aspire app models](models/aspire-model.md)
 - [One model for renderer scenarios](models/scenarios-model.md)
 - [API compatibility](models/api-compatibility.md)
 
@@ -103,6 +111,9 @@ single renderer and comparator can work for all of them:
 
 - [Contributing](../CONTRIBUTING.md) covers local setup, checks, and the
   repository's invariants.
+- [Contribute a built-in extractor](guides/contribute-a-built-in-extractor.md)
+  explains what makes a good built-in extractor and what a pull request adding
+  one needs.
 - [State machines](guides/state-machines.md) explains how the hosts and
   integrations model lifecycles, along with the checks that enforce them.
 - [Design decisions](design/) explain why things are built the way they are,
@@ -112,7 +123,8 @@ single renderer and comparator can work for all of them:
   Worker responsiveness, and maximum-case qualifications, and
   [the Engine's verification](../packages/engine/VERIFICATION.md) to see what
   Verus proves.
-- Maintainer guides cover [releasing](maintainers/releasing.md),
+- Maintainer guides cover [merging](maintainers/merging.md),
+  [releasing](maintainers/releasing.md),
   [npm publishing](maintainers/npm-publishing.md),
   [schema publishing](maintainers/schema-publishing.md),
   [runner coverage](maintainers/runner-coverage.md),
@@ -125,16 +137,16 @@ single renderer and comparator can work for all of them:
 
 ## Layout
 
-| Directory                         | Holds                                                                                         |
-| --------------------------------- | --------------------------------------------------------------------------------------------- |
-| [`setup/`](setup/)                | Getting started: install, early access, quick start, first projection, adding to CI           |
-| [`builtins/`](builtins/README.md) | A page per built-in extractor, renderer and the default comparator; their facts are generated |
-| [`guides/`](guides/)              | How Projections works and how to extend it                                                    |
-| [`reference/`](reference/)        | Generated reference pages (`npm run docs:generate`); don't edit them by hand                  |
-| [`models/`](models/)              | The shared vocabulary specifications                                                          |
-| [`design/`](design/)              | Decision records; open proposals in [`design/proposals/`](design/proposals/)                  |
-| [`maintainers/`](maintainers/)    | Releasing and verifying Projections                                                           |
-| [`agents/`](agents/)              | Prompt files for coding agents                                                                |
+| Directory                         | Holds                                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [`setup/`](setup/)                | Getting started: install, early access, quick start, first projection, CI, the Action's CLI, pull request comments |
+| [`builtins/`](builtins/README.md) | A page per built-in extractor, renderer and the default comparator; their facts are generated                      |
+| [`guides/`](guides/)              | How Projections works and how to extend it                                                                         |
+| [`reference/`](reference/)        | Generated reference pages (`npm run docs:generate`); don't edit them by hand                                       |
+| [`models/`](models/)              | The shared vocabulary specifications                                                                               |
+| [`design/`](design/)              | Decision records; open proposals in [`design/proposals/`](design/proposals/)                                       |
+| [`maintainers/`](maintainers/)    | Releasing and verifying Projections                                                                                |
+| [`agents/`](agents/)              | Prompt files for coding agents                                                                                     |
 
 [`contracts.md`](contracts.md) and [`runner.md`](runner.md) sit at the top level
 because the rest of the docs link to them directly. Each one indexes its

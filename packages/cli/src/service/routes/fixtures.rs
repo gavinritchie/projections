@@ -16,15 +16,19 @@ use crate::service::{
 };
 
 /// The routes a repository answers, which fixtures mode refuses.
-const REPOSITORY_ROUTES: [&str; 16] = [
+const REPOSITORY_ROUTES: [&str; 20] = [
     "/api/definitions",
     "/api/revisions",
     "/api/comparator",
     "/api/comparator-tests",
     "/api/comparator-tests/run",
+    "/api/rule-tests",
+    "/api/rule-tests/run",
+    "/api/enforce",
     "/api/jobs",
     "/api/scenarios",
     "/api/pairs",
+    "/api/view",
     "/api/explore",
     "/api/definition",
     "/api/sweep",

@@ -103,15 +103,11 @@ test('column changes are stated only where the data supports them', async () => 
     [{key: 'type', word: 'Type changed', before: 'CharField', after: 'SlugField'}],
   )
   assert.deepEqual(columnChanges(change(column({type: 'Int', check: null}), column({type: 'Int', check: 'x > 0'}))), [
-    {key: 'field-check', field: 'check', word: 'changed', before: 'null', after: 'x > 0'},
+    {key: 'field-check', word: 'Check changed', phrase: 'check changed', before: 'null', after: 'x > 0'},
   ])
+  // A field no words are declared for is named by its key as written, in code.
   assert.deepEqual(columnChanges(change(column({type: 'Int', db_index: false}), column({type: 'Int', db_index: true}))), [
     {key: 'field-db_index', field: 'db_index', word: 'changed', before: 'false', after: 'true'},
-  ])
-  // Under a column's marker, a key's field keeps its key as written after the key's title.
-  const fk = deferrable => ({id: 'k', kind: 'foreign-key', label: 'fk', data: {columns: ['a'], deferrable}})
-  assert.deepEqual(markerChanges(change(fk(false), fk(true)), 'Foreign key'), [
-    {key: 'key-field-deferrable', field: 'deferrable', word: 'changed', lead: 'Foreign key', before: 'false', after: 'true'},
   ])
   assert.deepEqual(columnChanges({id: 'c', status: 'added', after: column({type: 'Int'})}), [])
   // A list is part of the type, never a `List changed` field.
@@ -120,14 +116,14 @@ test('column changes are stated only where the data supports them', async () => 
   ])
   // A field only one version has is added or removed, with its one value: never a change from or to `null`.
   assert.deepEqual(columnChanges(change(column({type: 'Int'}), column({type: 'Int', default: 0}))), [
-    {key: 'field-default', field: 'default', word: 'added', after: '0'},
+    {key: 'field-default', word: 'Default added', phrase: 'default added', after: '0'},
   ])
   assert.deepEqual(columnChanges(change(column({type: 'Int', check: 'x > 0'}), column({type: 'Int'}))), [
-    {key: 'field-check', field: 'check', word: 'removed', before: 'x > 0'},
+    {key: 'field-check', word: 'Check removed', phrase: 'check removed', before: 'x > 0'},
   ])
   // Values that read alike though they differ are told apart as JSON.
   assert.deepEqual(columnChanges(change(column({type: 'String', default: null}), column({type: 'String', default: 'null'}))), [
-    {key: 'field-default', field: 'default', word: 'changed', before: 'null', after: '"null"'},
+    {key: 'field-default', word: 'Default changed', phrase: 'default changed', before: 'null', after: '"null"'},
   ])
 
   const cleanup = await modelOf('cleanup')
@@ -138,7 +134,7 @@ test('column changes are stated only where the data supports them', async () => 
     {key: 'type', word: 'Type changed', before: 'character varying(64)', after: 'character varying(128)'},
   ])
   assert.deepEqual(keyChanges(row(cleanup, 'index:UX_Invoices_Number')), [
-    {key: 'label', word: 'Renamed', before: 'IX_Invoices_Number', after: 'UX_Invoices_Number'},
+    {key: 'label', word: 'Renamed', phrase: 'renamed', before: 'IX_Invoices_Number', after: 'UX_Invoices_Number'},
   ])
   const django = await modelOf('django-library')
   assert.deepEqual(columnChanges(row(django, 'column:table%3Acatalog_author/name')), [
@@ -276,7 +272,7 @@ test("a key marker says its change to assistive technology from emphasis 0.05, t
 test("an index's sort order is drawn with its columns, and a change to it said", async () => {
   const model = await modelOf('index-order')
   assert.deepEqual(keyChanges(row(model, 'index:index_events_on_created_at')), [
-    {key: 'order', word: 'Sort order changed', before: 'created_at', after: 'created_at desc'},
+    {key: 'order', word: 'Sort order changed', phrase: 'sort order changed', before: 'created_at', after: 'created_at desc'},
   ])
   const html = render(model, true)
   assert.match(html, /account_id, created_at desc/u)
@@ -286,6 +282,19 @@ test("an index's sort order is drawn with its columns, and a change to it said",
   assert.deepEqual(keyColumnsShown(index({columns: ['a', 'b'], order: 'desc'})), ['a desc', 'b desc'])
   assert.deepEqual(keyColumnsShown(index({fields: [{name: 'a', sortOrder: 'Desc'}, {name: 'b'}]})), ['a desc', 'b'])
   assert.deepEqual(keyColumnsShown(index({columns: ['a', 'b'], orders: ['asc', 'desc']})), ['a', 'b desc'])
+})
+
+test("a key's lines under its column's marker read in the words declared for them, any other field as written", () => {
+  const key = data => ({id: 'k', kind: 'constraint', label: 'k', data: {type: 'foreign-key', columns: ['a'], ...data}})
+  assert.deepEqual(
+    markerChanges(change(key({deferrable: false}), key({deferrable: true})), 'Foreign key').map(line => line.word),
+    ['Foreign key deferrable changed'],
+  )
+  // A field nothing declares keeps its key as written, in code after the title: no case is derived from its name.
+  assert.deepEqual(
+    markerChanges(change(key({TTL: 30}), key({TTL: 60})), 'Foreign key').map(line => [line.lead, line.field, line.word]),
+    [['Foreign key', 'TTL', 'changed']],
+  )
 })
 
 test("a foreign key's referential actions read with their values, as each extractor writes them", () => {
@@ -318,7 +327,10 @@ test("a single-column foreign key's change is said under its column, never as th
   const model = comparisonModel(before, after, await engine.compare(before, after))
   const {union, lines} = analyse(model)
   const [markerColumn] = [...union.markers].find(([, marker]) => marker.key === row(model, key.id).id)
-  assert.deepEqual(lines.get(markerColumn), [{key: 'on-delete', word: 'On delete changed', before: 'default', after: 'Cascade'}])
+  // The line names the key it speaks for, so the key, which has no row of its own, shows what changed in it.
+  assert.deepEqual(lines.get(markerColumn), [
+    {key: 'on-delete', word: 'On delete changed', before: 'default', after: 'Cascade', of: [row(model, key.id).id]},
+  ])
   const {frame} = createDatabaseDiff(model, {available: 1300})
   assert.ok(JSON.stringify(frame).includes('On delete changed'), 'the diff draws the line under the column')
   assert.deepEqual(
@@ -447,6 +459,8 @@ test('a foreign key changed beside its changed column keeps its own mark', async
   assert.deepEqual([row(model, columnId).status, row(model, keyId).status], ['modified', 'modified'])
   const html = render(model, true)
   assert.match(html, new RegExp(`class="database-key database-marker"[^>]*data-entity-id="${keyId}"[^>]*data-change="modified"`, 'u'))
+  // The key's line under the column names the key, not the column, whose own line says it was made optional.
+  assert.ok(html.includes(`data-projections-changed-value="[&quot;${keyId}&quot;]"`), 'the on-delete line names its key')
 })
 
 test('a composite primary key over existing columns: each is part of it, each role its own line, in the animation too', async () => {

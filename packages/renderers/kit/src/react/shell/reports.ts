@@ -11,6 +11,7 @@ import {
 } from '@githubnext/projections-renderer-sdk/protocol'
 import {type RendererClient, afterPaint} from '@githubnext/projections-renderer-sdk/client'
 import type {FrameFillControl} from './frame.js'
+import {aspectPrecision} from '../../constants/react.js'
 
 /**
  * The renderer's controls: the static ones from its mount options until it declares others (see
@@ -129,10 +130,25 @@ export function useAspectReport(client: RendererClient | undefined): (ratio: num
   return useCallback(
     (ratio: number | undefined) => {
       if (!client || ratio === undefined) return
-      const rounded = Math.round(ratio * 1000) / 1000
+      const rounded = Math.round(ratio * aspectPrecision) / aspectPrecision
       if (aspectSent.current === rounded) return
       aspectSent.current = rounded
       client.aspect(rounded)
+    },
+    [client],
+  )
+}
+
+/** Reports the content's own frame width (see `useContentWidth`) once per whole pixel. */
+export function useWidthReport(client: RendererClient | undefined): (px: number | undefined) => void {
+  const widthSent = useRef<number>(undefined)
+  return useCallback(
+    (px: number | undefined) => {
+      if (!client || px === undefined) return
+      const rounded = Math.ceil(px)
+      if (widthSent.current === rounded) return
+      widthSent.current = rounded
+      client.width(rounded)
     },
     [client],
   )

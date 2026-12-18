@@ -30,7 +30,7 @@ Look at a codebase:
   view        Show projections in a page on this machine that an agent drives and you watch
   serve       Serve the VS Code extension over standard input and output (--stdio)
   mcp         Serve Projections' tools to a coding agent (an MCP server over standard input and output)
-  list        List the projections a revision defines, running nothing
+  list        List the projections defined here and the built-ins that apply, running nothing
 
 See how a change reshapes it:
   compare     Compare two revisions, or one revision with the working tree
@@ -111,7 +111,7 @@ enum Commands {
     /// Add the viewer to the GitHub Copilot app as a canvas, for this repository
     #[command(subcommand)]
     Canvas(Canvas),
-    /// List the projections a revision defines, running nothing
+    /// List the projections a revision defines and, for the working tree, the built-in ones that apply, running nothing
     List(List),
     /// Compare two revisions, or one revision with the working tree
     Compare(Compare),
@@ -265,6 +265,11 @@ fn main() -> std::process::ExitCode {
             return failed();
         }
         let report = diagnostics::report(&error);
+        // An input file the command can't use exits as an invalid command line does, never as a failed check would.
+        let failed = || match error.downcast_ref::<projections_cli::runtime::InvalidInput>() {
+            Some(_) => std::process::ExitCode::from(projections_cli::runtime::INVALID_INPUT_STATUS),
+            None => failed(),
+        };
         if json {
             let _ = output(&diagnostics::document(report.clone()), None, 32 * 1024 * 1024);
         }

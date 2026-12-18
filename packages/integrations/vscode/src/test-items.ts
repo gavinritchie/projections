@@ -1,12 +1,15 @@
 /*
  * The Testing view's tree, without VS Code: one item per projection, whose children are its checks (`projections
- * check`'s steps: definition valid, extraction, determinism, scope, the renderer's) and its comparator tests, one per
- * case at its line in the `comparator.test.yaml` (so the editor's gutter runs it); test files no projection uses
- * are items of their own. And a check run's steps as outcomes. Nothing here imports VS Code, so it is unit tested on
+ * check`'s steps: definition valid, extraction, determinism, scope, the renderer's, and its structural rules), its
+ * comparator tests and its rule tests, one per case at its line in the `comparator.test.yaml` or `rules.test.yaml`
+ * (so the editor's gutter runs it), and with rule tests the check that every rule fires and has a conforming witness;
+ * comparator test files no projection uses are items of their own. And a check run's steps as outcomes. Nothing here imports VS Code, so it is unit tested on
  * its own; `testing.ts` applies it to the TestController.
  */
 import type {CheckStep} from '@githubnext/projections-schemas'
 import type {ListedFile} from './comparator-tests/wire.js'
+import {checkStatusRank} from './constants.ts'
+import {rulesSteps} from './rules-problems-model.ts'
 
 /** A step of `projections check`, as the `check` tool reports it: the CLI's step, without its details. */
 export type CheckStepSummary = Pick<CheckStep, 'id' | 'title' | 'status'> & Partial<Pick<CheckStep, 'message'>>
@@ -21,7 +24,12 @@ const checkNames: Record<string, string> = {
   parity: 'Parity with CI',
   'comparator-tests': 'Comparator tests',
   renderer: 'Renderer checks',
+  'rule-tests': 'Rule tests',
+  rules: 'Rules',
 }
+
+/** The item standing for a rule tests file's check that every rule fires and has a conforming witness. */
+export const coverageLabel = 'Every rule fires and has a conforming witness'
 
 /** The steps a check reports that one item stands for: the renderer's bundle, diff mode, drawing and image. */
 const checkGroups: Record<string, string> = {renderer: 'renderer', diff: 'renderer', render: 'renderer', png: 'renderer'}
@@ -35,13 +43,13 @@ export function checkItem(step: string): string {
 }
 
 export interface TestNode {
-  /** Unique among its siblings: `projection:<id>`, `check:<step>`, `case:<path>#<case>`, `file:<path>`. */
+  /** Unique among its siblings: `projection:<id>`, `check:<step>`, `case:<path>#<case>`, `coverage:<path>`, `file:<path>`. */
   id: string
   label: string
-  kind: 'projection' | 'check' | 'case' | 'file'
+  kind: 'projection' | 'check' | 'case' | 'coverage' | 'file'
   projection?: string
   check?: string
-  /** A test file's (or a case's file's) repository-relative path. */
+  /** A test file's (or a case's file's) repository-relative path; a Rules check's rules file. */
   path?: string
   case?: string
   /** A case's 1-based line and column in its file. */
@@ -56,15 +64,31 @@ export interface TestNode {
 /** A case's item ID, unique under its projection (two test files may name cases alike). */
 export const caseId = (path: string, id: string) => `case:${path}#${id}`
 
+/** A check's node: its step, under its projection; a Rules check points at the rules file. */
+function checkNode(id: string, projection: string, rules: string | undefined): TestNode {
+  return {
+    id: `check:${id}`,
+    label: checkNames[id] ?? id,
+    kind: 'check',
+    projection,
+    check: id,
+    ...(id === 'rules' && rules ? {path: rules, line: 1, column: 1} : {}),
+    children: [],
+  }
+}
+
 /**
- * The tree: each projection with its checks (the defaults, then any other step its last run reported, in order) and
- * the cases of the test files beside its comparator; then each test file no projection uses, with its cases.
+ * The tree: each projection with its checks (the defaults, its Rules when it has a rules file, then any other step its
+ * last run reported, in order), the cases of the test files beside its comparator, and its rule tests' cases with
+ * their coverage check; then each comparator test file no projection uses, with its cases.
  */
 export function testTree(input: {
   projections: readonly {id: string; title: string}[]
   files: readonly ListedFile[]
   /** Each projection's last run's step IDs, in order. */
   reported?: ReadonlyMap<string, readonly string[]>
+  /** Each projection's rules file, by projection. */
+  rules?: ReadonlyMap<string, string>
 }): TestNode[] {
   const cases = (file: ListedFile, projection?: string): TestNode[] =>
     file.cases.map(listed => ({
@@ -77,14 +101,27 @@ export function testTree(input: {
       ...(listed.location ? {line: listed.location.line, column: listed.location.column} : {}),
       children: [],
     }))
+  // Every rule tests file has its coverage check, even one without cases (one that doesn't parse, or an empty suite), so
+  // a run shows why.
+  const coverage = (file: ListedFile, projection: string): TestNode[] =>
+    file.kind === 'rules'
+      ? [{id: `coverage:${file.path}`, label: coverageLabel, kind: 'coverage', projection, path: file.path, children: []}]
+      : []
   const projections = input.projections.map((projection): TestNode => {
     const own = input.files.filter(file => file.projections.includes(projection.id))
-    const tested = own.some(file => file.cases.length)
-    const ids: string[] = [...defaultChecks]
+    const tested = (kind: ListedFile['kind']) => own.some(file => file.kind === kind && file.cases.length > 0)
+    // Its cases stand for the comparator tests' step, and a rule tests file's coverage check for the rule tests'.
+    const standIns: Record<string, boolean> = {
+      'comparator-tests': tested('comparator'),
+      'rule-tests': own.some(file => file.kind === 'rules'),
+    }
+    const rules = input.rules?.get(projection.id)
+    const ids: string[] = [...defaultChecks, ...(rules ? ['rules'] : [])]
     for (const step of input.reported?.get(projection.id) ?? []) {
       const id = checkItem(step)
-      // Its cases stand for the comparator tests' step.
-      if (id === 'comparator-tests' && tested) continue
+      if (standIns[id] === true) continue
+      // A rules file since removed takes its steps with it, whatever the last run reported.
+      if (rulesSteps.has(id) && input.rules !== undefined && rules === undefined) continue
       if (!ids.includes(id)) ids.push(id)
     }
     return {
@@ -94,19 +131,14 @@ export function testTree(input: {
       projection: projection.id,
       description: projection.id,
       children: [
-        ...ids.map((id): TestNode => ({
-          id: `check:${id}`,
-          label: checkNames[id] ?? id,
-          kind: 'check',
-          projection: projection.id,
-          check: id,
-          children: [],
-        })),
-        ...own.flatMap(file => cases(file, projection.id)),
+        ...ids.map(id => checkNode(id, projection.id, rules)),
+        ...own.flatMap(file => [...cases(file, projection.id), ...coverage(file, projection.id)]),
       ],
     }
   })
+  // A rule tests file always belongs to its projection.
   const unused = input.files
+    .filter(file => file.kind === 'comparator')
     .filter(file => !file.projections.some(id => input.projections.some(projection => projection.id === id)))
     .map((file): TestNode => ({
       id: `file:${file.path}`,
@@ -127,7 +159,15 @@ export interface CheckOutcome {
 }
 
 /** How much each check status weighs when an item's steps combine: the worst decides. */
-const statusRank = {fail: 3, warn: 2, pass: 1, skip: 0} as const satisfies Record<CheckStepSummary['status'], number>
+const statusRank = checkStatusRank satisfies Record<CheckStepSummary['status'], number>
+
+/** The state an item takes from its steps' worst status: a warning passes, with its message. */
+const checkStates: Record<CheckStepSummary['status'], CheckOutcome['state']> = {
+  fail: 'failed',
+  warn: 'passed',
+  pass: 'passed',
+  skip: 'skipped',
+}
 
 /** A step's status as the check reports it; one this version doesn't know counts as skipped. */
 export function checkStatus(status: unknown): CheckStepSummary['status'] {
@@ -155,7 +195,7 @@ export function checkOutcomes(steps: readonly CheckStepSummary[], items: readonl
   for (const id of items) {
     const entry = found.get(id)
     outcomes.set(id, {
-      state: !entry || entry.status === 'skip' ? 'skipped' : entry.status === 'fail' ? 'failed' : 'passed',
+      state: entry ? checkStates[entry.status] : 'skipped',
       messages: entry?.messages ?? ['Not checked'],
       warning: entry?.status === 'warn',
     })

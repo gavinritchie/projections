@@ -1,18 +1,19 @@
 // One row of a `DataTable`: a selectable unit, its cells in the version the frame shows (both in the diff), its
 // changed cells as value changes and, in a comparison, its change in words.
 import type {ReactNode} from 'react'
-import {identifier as identifierAttributes} from '@githubnext/projections-renderer-sdk/presentation'
+import {identifier as identifierAttributes, stripeAttribute} from '@githubnext/projections-renderer-sdk/presentation'
 import {shownSide} from '@githubnext/projections-renderer-sdk/crossover'
 import {changeMark} from '../diff/model.js'
 import {isChanged} from '../emphasis.js'
 import {useDrawnItem} from './drawn-report.js'
 import {sortedVersion, type TableRow, type TableValue} from '../table.js'
 import {toneAttributes, type Tone} from '../tone.js'
-import {ChangeStatus} from './components.js'
-import type {DataTableColumn} from './data-table.js'
+import {ChangeGlyph, ChangeStatus} from './components.js'
+import {aliasesMark} from './aliases-mark.js'
+import type {DataTableColumn, TableAlign} from './data-table.js'
 import {codeCell, wrapping} from './data-table-font.js'
 import {absentAt, rowPresence} from './data-table-presence.js'
-import {CellChange, CellReserve, ValuePill, wrapMark} from './data-table-cell.js'
+import {CellChange, CellReserve, ValuePill, columnMarks, plainText, wrapMark} from './data-table-cell.js'
 
 const join = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
@@ -29,10 +30,24 @@ function formatted(value: TableValue, locale: string | undefined): string | unde
   return value
 }
 
+/** Whether a row's cell is a change: only a changed row's are, as an unchanged one may differ within a volatile value's tolerance. */
+function cellDiffers<T>(row: TableRow<T>, column: DataTableColumn<T>): boolean {
+  return (
+    isChanged(row) &&
+    row.before !== undefined &&
+    row.after !== undefined &&
+    (column.changed
+      ? column.changed(row.before, row.after)
+      : column.value !== undefined && !Object.is(column.value(row.before), column.value(row.after)))
+  )
+}
+
 export function Row<T>({
   row,
   columns,
-  comparing,
+  statusColumn,
+  headingStatus,
+  framed,
   diff,
   progress,
   emphasis,
@@ -40,10 +55,17 @@ export function Row<T>({
   selected,
   onSelect,
   locale,
+  striped,
+  stripe,
 }: {
   row: TableRow<T>
   columns: readonly DataTableColumn<T>[]
-  comparing: boolean
+  /** The row says its change in the Change column, after its cells (`DataTableProps.statusPlacement`). */
+  statusColumn: boolean
+  /** The row says its change as an icon at the end of its heading cell (`statusPlacement: 'heading'`). */
+  headingStatus: boolean
+  /** Its last column reaches the frame's right edge: no Change column or spare track follows it (`tableTracks`). */
+  framed: boolean
   diff: boolean
   progress: number
   emphasis: number
@@ -51,6 +73,10 @@ export function Row<T>({
   selected: boolean
   onSelect: ((id: string) => void) | undefined
   locale: string | undefined
+  /** The table stripes its rows (`DataTableProps.striped`): this row's surface follows its place. */
+  striped: boolean
+  /** This row falls on a stripe (every other row of a striped table). */
+  stripe: boolean
 }) {
   const changed = isChanged(row)
   // The diff marks every change, its hue following emphasis; the progress modes mark one only while it is emphasized.
@@ -62,6 +88,10 @@ export function Row<T>({
   // A row absent from the revision shown (wholly faded out) isn't drawn.
   useDrawnItem(changed, presence > 0)
   const struck = marked && row.status === 'removed'
+  // A row in a change's hue keeps the raised surface under its tint, so a stripe never shows through a change's fill; one
+  // drawn neutral around its changed cells, or whose tint is off (no emphasis), is striped as any other.
+  const hued = marked && emphasis > 0 && !columns.some(column => cellDiffers(row, column))
+  const onStripe = stripe && !hued
   const style = {'--emphasis': emphasis, ...(presence < 1 ? {opacity: Math.max(0, presence)} : {})}
   // A row absent from the revision shown keeps its slot but is out of the tab order and the accessibility tree.
   const absent = absentAt(presence)
@@ -70,7 +100,10 @@ export function Row<T>({
       role="row"
       className={join('pk-table-row', marked && 'pk-region', selected && 'selected')}
       data-entity-id={row.id}
+      {...aliasesMark(row.aliases)}
       data-projections-unit=""
+      {...(striped ? {[stripeAttribute]: ''} : {})}
+      {...(onStripe ? {'data-stripe': ''} : {})}
       {...(marked ? changeMark(row) : {})}
       {...(absent ? {inert: true, 'aria-hidden': true} : {})}
       style={style}
@@ -80,10 +113,19 @@ export function Row<T>({
         // pill's label), so the capitals it centres are the ones drawn.
         const code = codeCell(column, item)
         const identifier = code ? identifierAttributes : {}
-        // A cell's own text is a label, centred on its capitals with whole line heights (table.css); a column's
-        // rendered content keeps its own lines, which a label would set with none.
-        const textLabel = column.render === undefined
-        const read = (version: T) => (column.render ? column.render(version) : formatted(column.value?.(version), locale))
+        // Each version's content, rendered once for the cell: what it is, what it shows and what it reserves read it.
+        const rendered = new Map<T, ReactNode>()
+        const read = (version: T): ReactNode => {
+          if (!rendered.has(version)) {
+            rendered.set(version, column.render ? column.render(version) : formatted(column.value?.(version), locale))
+          }
+          return rendered.get(version)
+        }
+        // A cell's own text is a label, centred on its capitals with whole line heights (table.css): its value, or the
+        // plain text (or nothing) its column's `render` returns for every version (`plainText`). Rendered content (a `ValueList`, a
+        // link) keeps its own lines, which a label would set with none.
+        const textLabel =
+          column.render === undefined || [row.before, row.after].every(version => version === undefined || plainText(read(version)))
         // Each version in its own tone, so a cell's reserved width holds when the tone changes with the version.
         // Shown as plain text, a pill or a reserve, it wraps as a changed value does (`wrapping`); in the diff,
         // `ValueChange` breaks it itself.
@@ -98,14 +140,7 @@ export function Row<T>({
             {toned(version, true)}
           </ValuePill>
         )
-        // Only a changed row's cells are changes: an unchanged one may still differ within a volatile value's tolerance.
-        const differs =
-          changed &&
-          row.before !== undefined &&
-          row.after !== undefined &&
-          (column.changed
-            ? column.changed(row.before, row.after)
-            : column.value !== undefined && !Object.is(column.value(row.before), column.value(row.after)))
+        const differs = cellDiffers(row, column)
         let content: ReactNode
         if (differs && diff) {
           content = <CellChange row={row} column={column} toned={toned} />
@@ -127,40 +162,110 @@ export function Row<T>({
         // emphasis draws them, so a value that wraps keeps the row's height whether or not it is marked.
         if (!diff) {
           const other = (side === 'before' ? row.after : row.before) ?? item
+          // A version with no value reserves nothing: an empty label isn't trimmed to capitals it lacks, so it would
+          // stand taller than the text and make its row taller, off the whole pixels its pills are centred on.
+          const has = (version: T) => {
+            const value = read(version)
+            return shown(value) && value !== ''
+          }
           content = (
             <CellReserve
               shown={content}
-              other={toned(other, true)}
+              other={has(other) ? toned(other, true) : undefined}
               otherCode={codeCell(column, other)}
               label={textLabel}
-              pills={differs ? [pill(item, side, true), pill(other, side === 'before' ? 'after' : 'before', true)] : undefined}
+              pills={
+                differs
+                  ? [
+                      has(item) ? pill(item, side, true) : undefined,
+                      has(other) ? pill(other, side === 'before' ? 'after' : 'before', true) : undefined,
+                    ]
+                  : undefined
+              }
             />
           )
         }
         const align = column.align ?? (column.sort === 'number' ? 'end' : 'start')
+        const marks = {...wrapMark(column), ...columnMarks(column, index, framed && index === columns.length - 1)}
+        if (index === 0) {
+          return (
+            <HeadingCell
+              key={column.id}
+              row={row}
+              align={align}
+              marks={marks}
+              status={headingStatus}
+              emphasis={emphasis}
+              selected={selected}
+              onSelect={onSelect}
+            >
+              {content}
+            </HeadingCell>
+          )
+        }
         return (
-          <div
-            key={column.id}
-            role={index === 0 ? 'rowheader' : 'cell'}
-            className={join('pk-table-cell', index === 0 && 'pk-table-first')}
-            data-align={align}
-            {...wrapMark(column)}
-          >
-            {index === 0 && onSelect ? (
-              <button type="button" className="pk-table-select" aria-pressed={selected} onClick={() => onSelect(row.id)}>
-                {content}
-              </button>
-            ) : (
-              content
-            )}
+          <div key={column.id} role="cell" className="pk-table-cell" data-align={align} {...marks}>
+            {content}
           </div>
         )
       })}
-      {comparing && (
+      {statusColumn && (
         <div role="cell" className="pk-table-cell pk-table-status">
           {/* Centred on whole pixels in a row as tall as its wrapped lines. */}
           <ChangeStatus change={row} emphasis={emphasis} className="pk-pixel-centred" />
         </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A row's heading cell, its first: the button that selects the row (with `onSelect`) around its content and, when the
+ * row says its change there (`status`), the change's icon at its end, its room reserved on every row and centred on
+ * whole pixels however tall the row, as the Change column's status is.
+ */
+function HeadingCell<T>({
+  row,
+  align,
+  marks,
+  status,
+  emphasis,
+  selected,
+  onSelect,
+  children,
+}: {
+  row: TableRow<T>
+  align: TableAlign
+  /** The column's marks on its cells: `data-wrap`, `data-tint` and `data-divider`. */
+  marks: Record<string, string>
+  status: boolean
+  emphasis: number
+  selected: boolean
+  onSelect: ((id: string) => void) | undefined
+  children: ReactNode
+}) {
+  const heading = status ? (
+    <>
+      {children}
+      <ChangeGlyph change={row} emphasis={emphasis} className="pk-table-glyph pk-pixel-centred" />
+    </>
+  ) : (
+    children
+  )
+  return (
+    <div
+      role="rowheader"
+      className="pk-table-cell pk-table-first"
+      data-align={align}
+      {...(status ? {'data-status': 'heading'} : {})}
+      {...marks}
+    >
+      {onSelect ? (
+        <button type="button" className="pk-table-select" aria-pressed={selected} onClick={() => onSelect(row.id)}>
+          {heading}
+        </button>
+      ) : (
+        heading
       )}
     </div>
   )

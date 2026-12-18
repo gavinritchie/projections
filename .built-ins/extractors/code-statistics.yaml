@@ -1,0 +1,7 @@
+decomposed:
+  extractors/code-statistics:
+    library: [packages/extractors/code-counts]
+    entry: [packages/extractors/code-statistics/src/lib.rs]
+    composition: defaults
+    conformance: packages/extractors/code-counts/tests/extend.rs
+pending: []

@@ -1,7 +1,7 @@
 import type {Entity} from '@githubnext/projections-schemas'
 import {describeChange, type ListChange} from '@githubnext/projections-renderer-kit'
 import {ChangeGlyph, Code, ListChangeMark, ValueChange} from '@githubnext/projections-renderer-kit/react'
-import {changedValue, identifier, keyed, type EntityChange} from '@githubnext/projections-renderer-sdk/presentation'
+import {changedValue, changedValueOf, identifier, keyed, type EntityChange} from '@githubnext/projections-renderer-sdk/presentation'
 import type {ReactNode} from 'react'
 import {Breakable} from './measure.js'
 import {wrapCut} from './wrap.js'
@@ -33,6 +33,9 @@ export function describeColumn(change: EntityChange<Entity>): string {
   const retyped = typeChange(change)
   return retyped ? `${describeChange(change)}, ${retyped}` : describeChange(change)
 }
+
+/** Whether a field's line names what changed in its words alone, its value too deep or long to draw (`otherFields`). */
+const namesChange = (line: ChangeLine) => line.key.startsWith('field-') && line.before === undefined && line.after === undefined
 
 /**
  * A row's change lines in the diff, each in its own row slot under the row:
@@ -67,8 +70,13 @@ export function ChangeLines({
       )
     }
     return (
-      <span key={line.key} className={`database-slot database-change-line${fits ? '' : ' wrapped'}`}>
-        <ChangeWord line={line} />
+      <span
+        key={line.key}
+        className={`database-slot database-change-line${fits ? '' : ' wrapped'}`}
+        {...(line.of ? changedValueOf(line.of) : {})}
+      >
+        {/* A field's line without values names what changed in its words (`Options details changed: retry.limit`). */}
+        <ChangeWord line={line} changed={namesChange(line)} />
         {(line.before !== undefined || line.after !== undefined) && (
           <ValueChange
             code
@@ -85,9 +93,9 @@ export function ChangeLines({
 }
 
 /** A change line's words: its lead (`Foreign key`), the field it is about in code as written (`maxLength`), then its word. */
-function ChangeWord({line}: {line: ChangeLine}) {
+function ChangeWord({line, changed = false}: {line: ChangeLine; changed?: boolean}) {
   return (
-    <span className="database-change-word">
+    <span className="database-change-word" {...(changed ? changedValue : {})}>
       {line.lead !== undefined && `${line.lead} `}
       {line.field !== undefined && (
         <>

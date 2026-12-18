@@ -107,7 +107,10 @@ facts extracted from the compiler. Each rule emits a finding with a severity
 level, rule name, and reason, and `findings.classify` from the standard library
 picks the most severe one. Every change is classified as **Breaking**,
 **Additive**, or **Compatible** with an explanation; the api renderer puts
-breaking changes at the top and totals each level in the summary bar:
+breaking changes at the top and totals each level in the summary bar. It ships
+with the CLI as a built-in comparator, named by its ID
+(`"comparator": "api-compatibility"`), and `projections explore` proposes every
+Go, .NET, TypeScript and Rust public-API projection with it:
 
 ![The same change with the API compatibility comparator: the summary bar reads 6 breaking changes, 9 additive changes and 1 compatible change, and each change carries its level and reason, breaking changes first](../images/comparators/api-compatibility.png)
 
@@ -258,8 +261,12 @@ with `options`):
 ```
 
 A string or an object containing `file` selects a custom comparator, while an
-object without `file` configures the default comparator. There's nothing to
-compile, install, or configure for a runtime—Projections interprets the file
+object without `file` configures the default comparator. A built-in comparator's
+ID (`"comparator": "api-compatibility"`, or
+`{"builtin": "api-compatibility", "options": {}}`) names a comparator file that
+ships with the CLI instead, the way `"renderer": "api"` names a built-in
+renderer; it runs exactly like a repository's comparator file. There's nothing
+to compile, install, or configure for a runtime—Projections interprets the file
 directly wherever comparisons are viewed.
 
 CEL expressions are type-checked on load against declared schemas, reporting any
@@ -312,10 +319,9 @@ something unchanged when its data differs. See
   `@githubnext/projections-comparator-runtime`.
 
 A **hosted view** that compares CI artifacts' extractions runs custom
-comparators too. It never trusts a comparator file packaged inside an artifact;
-instead, it fetches the file from the repository at the pull request's base and
-head. The **base** revision's comparator always judges the pull request so an
-author can't alter how their own PR is evaluated; if the PR edits the comparator
-file, the view flags that and lets you opt into viewing the head's version. On
-servers, comparator files run sandboxed in wasmi with the same fuel and memory
-limits as the CLI (`projections-rules`).
+comparators too. It reads verified comparator files from each run's artifact
+(from the repository for v0 and v1). The **base** revision's comparator judges
+the pull request so an author can't alter how their own PR is evaluated; if the
+PR edits the comparator file, the view flags that and lets you opt into viewing
+the head's version. On servers, comparator files run sandboxed in wasmi with the
+same fuel and memory limits as the CLI (`projections-rules`).

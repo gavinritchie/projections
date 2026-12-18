@@ -1,6 +1,7 @@
 import {useLayoutEffect, useMemo, useState, type RefObject} from 'react'
 import {coveredPadding, scrolledPadding, type FitPadding} from '../fit.js'
 import {useFrameSizing, useStageCover, useStageInsetBottom, useStageInsetTop} from './shell/frame.js'
+import {scrolledBeyondFit} from '../constants/react.js'
 
 /**
  * `padding` for content of `size` fitted to the stage element `stage` (as `useFitScale` fits it), with its top moved
@@ -62,6 +63,20 @@ export function useCoveredPadding<P extends FitPadding>(
 }
 
 /**
+ * The padding a drawing zoomed past its fit keeps under the host's covers: drawn no taller than the view, enough to clear
+ * them where centred (`scrolledPadding`); without its height, the covers' bands whole.
+ */
+function paddingUnderCovers(
+  own: {top: number; y: number},
+  inset: {top: number; bottom: number},
+  height: {content: number; view: number} | undefined,
+  drawnScale: number,
+): {top: number; y: number} {
+  if (height) return scrolledPadding({own, inset, height: height.content * drawnScale, view: height.view})
+  return {top: Math.max(own.top, inset.top), y: Math.max(own.y, inset.bottom)}
+}
+
+/**
  * The padding a fitted drawing is drawn with (its `--pk-fit-top` and `--pk-fit-bottom`): `padding` while it is drawn
  * at its fitted scale (`fitScale`), and once it is drawn larger and scrolls down (opened at the text floor, or zoomed
  * in: `drawnScale`), under a cover a top of at least the host's `stage-inset-top` and a bottom (`y`) of at least its
@@ -81,12 +96,9 @@ export function useScrolledPadding<P extends FitPadding>(
   const insetTop = useStageInsetTop()
   const insetBottom = useStageInsetBottom()
   const own = padding.top ?? padding.y
-  const scrolled = Boolean(cover?.length) && fitScale > 0 && drawnScale > fitScale * 1.001
+  const scrolled = Boolean(cover?.length) && fitScale > 0 && drawnScale > fitScale * scrolledBeyondFit
   const inset = {top: insetTop ?? 0, bottom: insetBottom ?? 0}
-  const {top, y: bottom} = !scrolled
-    ? {top: own, y: padding.y}
-    : height
-      ? scrolledPadding({own: {top: own, y: padding.y}, inset, height: height.content * drawnScale, view: height.view})
-      : {top: Math.max(own, inset.top), y: Math.max(padding.y, inset.bottom)}
+  const ownPadding = {top: own, y: padding.y}
+  const {top, y: bottom} = scrolled ? paddingUnderCovers(ownPadding, inset, height, drawnScale) : ownPadding
   return useMemo(() => (top === own && bottom === padding.y ? padding : {...padding, top, y: bottom}), [padding, top, own, bottom])
 }

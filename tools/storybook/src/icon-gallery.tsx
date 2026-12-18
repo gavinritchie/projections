@@ -9,14 +9,15 @@ import {
   type SummaryFigure,
 } from '@githubnext/projections-host'
 import {svgStatusWidth, type ChangeClassification, type StatusPart} from '@githubnext/projections-renderer-kit'
-import {Icon, SvgChangeStatus} from '@githubnext/projections-renderer-kit/react'
+import {Icon, SvgChangeStatus, SvgIcon} from '@githubnext/projections-renderer-kit/react'
+import {iconVariants, variantIconNames} from '@githubnext/projections-renderer-sdk/protocol'
 import type {IconEntry, IconGroup} from './icon-vocabulary.js'
 import {IconStyles} from './icon-styles.js'
+import {cardStatusLine, galleryColumns, iconSizes, variantSizes, variantSvgSize} from './constants.js'
 
 const noop = () => undefined
 
-/** Text sizes, then one large size. */
-export const iconSizes = [14, 16, 24, 64] as const
+export {iconSizes} from './constants.js'
 
 export interface IconPanel {
   id: string
@@ -81,10 +82,16 @@ const Kit = ({children}: {children: ReactNode}) => <div className="pk sb-icon-ki
 
 /** The status line of an SVG card (`SvgChangeStatus`), worded with the icon's part. */
 function CardStatus({part}: {part: StatusPart}) {
-  const width = Math.ceil(svgStatusWidth([part])) + 16
+  const width = Math.ceil(svgStatusWidth([part])) + cardStatusLine.padding
   return (
-    <svg className="sb-icon-card" width={width} height={20} viewBox={`0 0 ${width} 20`} aria-hidden="true">
-      <SvgChangeStatus change={{status: 'unchanged'}} emphasis={1} x={0} y={14} parts={[part]} />
+    <svg
+      className="sb-icon-card"
+      width={width}
+      height={cardStatusLine.height}
+      viewBox={`0 0 ${width} ${cardStatusLine.height}`}
+      aria-hidden="true"
+    >
+      <SvgChangeStatus change={{status: 'unchanged'}} emphasis={1} x={0} y={cardStatusLine.baseline} parts={[part]} />
     </svg>
   )
 }
@@ -137,13 +144,13 @@ function IconTable({group, SummaryBar}: {group: IconGroup; SummaryBar: SummaryBa
       <caption>{group.title}</caption>
       {/* Minimum widths, so the columns of a panel's tables line up unless a word is longer. */}
       <colgroup>
-        <col style={{width: 128}} />
+        <col style={{width: galleryColumns.icon}} />
         {iconSizes.map(size => (
-          <col key={size} style={{width: size + 28}} />
+          <col key={size} style={{width: size + galleryColumns.sizePadding}} />
         ))}
-        <col style={{width: 168}} />
-        <col style={{width: 168}} />
-        <col style={{width: 200}} />
+        <col style={{width: galleryColumns.cardFooter}} />
+        <col style={{width: galleryColumns.svgCard}} />
+        <col style={{width: galleryColumns.summaryBar}} />
       </colgroup>
       <thead>
         <tr>
@@ -199,6 +206,74 @@ export function IconGallery({groups, panels, SummaryBar}: {groups: IconGroup[]; 
                   {groups.map(group => (
                     <IconTable key={group.title} group={group} SummaryBar={SummaryBar} />
                   ))}
+                </section>,
+              )}
+            </Fragment>
+          ))}
+        </div>
+      </RootIconTokens>
+    </IconStyles>
+  )
+}
+
+/**
+ * Every icon the SDK draws in variants (`variantIconNames`), in each variant (`iconVariants`: filled, outline and
+ * bare), by the kit's `Icon` (a CSS mask) at each of `variantSizes` and by its `SvgIcon` (an SVG mask), in each
+ * panel's theme. Generated from the SDK's lists, so an icon added without its variants shows here as missing.
+ */
+export function IconVariantGallery({panels}: {panels: IconPanel[]}) {
+  const [first] = panels
+  if (!first) return null
+  return (
+    <IconStyles>
+      <RootIconTokens theme={first.theme}>
+        <div className="sb-icon-panels">
+          {panels.map(panel => (
+            <Fragment key={panel.id}>
+              {panel.frame(
+                <section className="sb-icon-panel" style={themeStyle(panel.theme) as CSSProperties} data-icon-panel={panel.id}>
+                  <h2>{panel.title}</h2>
+                  <table className="sb-icon-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Icon</th>
+                        {iconVariants.map(variant => (
+                          <th key={variant} scope="colgroup" colSpan={variantSizes.length + 1}>
+                            {variant}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {variantIconNames.map(name => (
+                        <tr key={name} data-gallery-icon={name}>
+                          <th scope="row">
+                            <code>{name}</code>
+                          </th>
+                          {iconVariants.map(variant => (
+                            <Fragment key={variant}>
+                              {variantSizes.map(size => (
+                                <td key={size} className="sb-icon-size" data-gallery-variant={variant} data-gallery-size={size}>
+                                  <Kit>
+                                    <span style={{fontSize: size}}>
+                                      <Icon name={name} variant={variant} />
+                                    </span>
+                                  </Kit>
+                                </td>
+                              ))}
+                              <td data-gallery-variant={variant} data-gallery-size="svg">
+                                <Kit>
+                                  <svg className="sb-icon-card" width={variantSvgSize} height={variantSvgSize} aria-hidden="true">
+                                    <SvgIcon name={name} variant={variant} x={0} y={0} size={variantSvgSize} />
+                                  </svg>
+                                </Kit>
+                              </td>
+                            </Fragment>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </section>,
               )}
             </Fragment>

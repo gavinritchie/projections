@@ -266,12 +266,15 @@ comparators have no access to files, the network, the clock, or randomness,
 running them never requires `--trust`.
 
 When comparing saved extractions that use a custom comparator, supply the
-comparator file from the definition revision with `--comparator FILE`. Running
-`validate --comparator FILE` re-executes the comparator and checks for an
-identical result; without that flag, `validate` and the Inspector still verify a
-saved custom comparison against both extractions through the Engine (ensuring it
-cannot hide or invent changes), though they cannot reproduce its ordering and
-summaries.
+comparator file from the definition revision with `--comparator FILE`. To try a
+comparator file (named `comparator.yaml` or `<name>.comparator.yaml`) on
+extractions whose definition uses the default comparator, pass it the same way:
+it applies in the default comparator's place, the comparison records it by its
+file name, and a notice says so. Running `validate --comparator FILE`
+re-executes the comparator and checks for an identical result; without that
+flag, `validate` and the Inspector still verify a saved custom comparison
+against both extractions through the Engine (ensuring it cannot hide or invent
+changes), though they cannot reproduce its ordering and summaries.
 
 Passing `--trust` explicitly authorizes local execution of the projection's
 extractor—and any code or subprocesses it runs—on **both revisions**. Without
@@ -279,8 +282,8 @@ it, custom argv extractors and tool-executing adapters fail before running,
 reporting `TRUST_REQUIRED` in batch and Inspector results (a definition file
 that isn't valid reports `INVALID_DEFINITION`, other runner failures
 `RUNNER_ERROR`). Parser-only built-ins can read repository data without trust.
-`--trust` also authorizes a custom renderer that differs from the default
-branch's bundle; see [Trust](../contracts.md#trust) for the full policy and the
+`--trust` also authorizes the projection's custom renderer, which is repository
+code too; see [Trust](../contracts.md#trust) for the full policy and the
 self-navigation threat it mitigates. Declarations like `network: false` or
 `hermetic` are metadata, not sandboxes, and normal local runs honestly report
 `local` provenance rather than claiming a hermetic environment.
@@ -289,21 +292,27 @@ The runner copies environment variables from the invocation environment rather
 than mutating `process.env`. Both built-in and custom extractors receive only
 `PATH`, Windows `SystemRoot`, deterministic locale and timezone settings, a
 private temporary directory the runner removes when they end (`TMPDIR`, `TMP`
-and `TEMP`), Projections' own Go build cache (`GOCACHE`, see
+and `TEMP`), Projections' own Go build cache (`GOCACHE`) and module cache
+(`GOMODCACHE`), a Cargo target directory (`CARGO_TARGET_DIR`) for the projection
+and the places it builds from, or a private one for a temporary copy (see
 [toolchain caches](caches.md#toolchain-caches)), and variables explicitly listed
 in `execution.environment` (see [process](../contracts/extractors.md#process)).
-`HOME`, tokens, proxies, loader hooks, and other ambient variables are never
-forwarded automatically. If a built-in extractor needs user caches or tool
-configuration—such as Go's module cache, the NuGet packages folder, or a JDK via
-`JAVA_HOME`—the definition must grant those variable names explicitly. The
-definitions `projections adopt` and `projections init` write for a built-in that
-runs a toolchain (Cargo, Go, a JDK or `dotnet`), and for a Go starter, already
-grant the variables that locate it, and `projections doctor` names any such
-variable your shell sets that a definition doesn't grant. Allowlisted values are
-never written to provenance, cache keys, or manifests, though extractors should
-still avoid printing secrets since stdout becomes extraction data and raw stderr
-is shown in local errors and the Inspector. Django `inputs.env` is rejected in
-favor of the per-invocation environment plus allowlist.
+A custom extractor also gets its projection's own cache directory, kept across
+runs and revisions for what it builds and downloads, in
+`PROJECTIONS_EXTRACTOR_CACHE` and the request's `cache.directory` (see
+[extractor caches](caches.md#extractor-caches)). `HOME`, tokens, proxies, loader
+hooks, and other ambient variables are never forwarded automatically. If a
+built-in extractor needs user caches or tool configuration—such as Go's module
+cache, the NuGet packages folder, or a JDK via `JAVA_HOME`—the definition must
+grant those variable names explicitly. The definitions `projections adopt` and
+`projections init` write for a built-in that runs a toolchain (Cargo, Go, a JDK
+or `dotnet`), and for a Go starter, already grant the variables that locate it,
+and `projections doctor` names any such variable your shell sets that a
+definition doesn't grant. Allowlisted values are never written to provenance,
+cache keys, or manifests, though extractors should still avoid printing secrets
+since stdout becomes extraction data and raw stderr is shown in local errors and
+the Inspector. Django `inputs.env` is rejected in favor of the per-invocation
+environment plus allowlist.
 
 Extractors have a size limit and a timeout (up to an hour, `execution.timeoutMs`
 3600000). Stdout, the extraction, may be 64 MiB and hold 50,000 entities unless

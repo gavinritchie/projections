@@ -1,9 +1,20 @@
 // How a route turns: its largest turn and its inflections.
 import {sampleSpline, type Spline} from '../splines.js'
-import {layoutEpsilon, roundingEpsilon} from '../constants.js'
+import {halfTurnDegrees, inflectionThreshold, layoutEpsilon, roundingEpsilon} from '../constants.js'
+
+/** Each route's turns, worked out once: `largestTurn` and `inflections` both read them, often of one route in turn. */
+const measured = new WeakMap<Spline, number[]>()
 
 /** Consecutive same-way turns of a route followed as fine samples, in radians (signed). */
 function turnRuns(route: Spline): number[] {
+  const known = measured.get(route)
+  if (known) return known
+  const runs = measureTurns(route)
+  measured.set(route, runs)
+  return runs
+}
+
+function measureTurns(route: Spline): number[] {
   const points = sampleSpline(route, 1)
   const runs: number[] = []
   let previous: number | undefined
@@ -32,7 +43,7 @@ function turnRuns(route: Spline): number[] {
  * facing sides never needs more than 90.
  */
 export function largestTurn(route: Spline): number {
-  return Math.max(0, ...turnRuns(route).map(run => (Math.abs(run) * 180) / Math.PI))
+  return Math.max(0, ...turnRuns(route).map(run => (Math.abs(run) * halfTurnDegrees) / Math.PI))
 }
 
 /**
@@ -42,9 +53,9 @@ export function largestTurn(route: Spline): number {
  * imperceptible bends of a nearly straight stretch) are ignored, and the
  * count is how often the remaining runs change sign. One clean S has one.
  */
-export function inflections(route: Spline, threshold = 3): number {
+export function inflections(route: Spline, threshold = inflectionThreshold): number {
   const runs = turnRuns(route)
-  const significant = runs.filter(run => Math.abs(run) >= (threshold * Math.PI) / 180)
+  const significant = runs.filter(run => Math.abs(run) >= (threshold * Math.PI) / halfTurnDegrees)
   let count = 0
   for (let index = 1; index < significant.length; index++) {
     if (Math.sign(significant[index]!) !== Math.sign(significant[index - 1]!)) count++

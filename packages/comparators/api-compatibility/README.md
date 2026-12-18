@@ -2,18 +2,22 @@
 
 `api-compatibility` classifies every changed declaration of an `api/v0`
 comparison as **breaking**, **additive**, **compatible** or **unknown**, with a
-reason and the rule that decided it. It is a comparator file,
-[`api-compatibility.comparator.yaml`](api-compatibility.comparator.yaml), loaded
-exactly like anyone's: it has no privileges, needs no `--trust`, and runs the
-same way in the CLI, the Inspector and browsers.
+reason and the rule that decided it. It ships with the CLI as a built-in
+comparator: a comparator file,
+[`api-compatibility.comparator.yaml`](api-compatibility.comparator.yaml), that
+runs exactly like anyone's: it has no privileges, needs no `--trust`, and runs
+the same way in the CLI, the Inspector and browsers.
+
+Its classifications inform review: they say what a change means for consumers,
+and never decide whether CI passes.
 
 The rules are each ecosystem's official ones, reproduced over the contract facts
 the `dotnet-public-api`, `typescript-public-api`, `rust-public-api` and
-`go-public-api` extractors read from the compiler. The facts are
-language-neutral (`data.contract`, defined by the
-[`api/v0` schema](../../../docs/reference/schemas/api.md#contract) and checked
-by the Engine); each ecosystem's rules also read the few facts only they need,
-in `contract.native`:
+`go-public-api` extractors read from the compiler, and `graphql-schema` reads
+from a GraphQL schema. The facts are language-neutral (`data.contract`, defined
+by the [`api/v0` schema](../../../docs/reference/schemas/api.md#contract) and
+checked by the Engine); each ecosystem's rules also read the few facts only they
+need, in `contract.native`:
 
 | `metadata.ecosystem` | Rules                                                                          |
 | -------------------- | ------------------------------------------------------------------------------ |
@@ -21,6 +25,7 @@ in `contract.native`:
 | `typescript`         | Assignability over the checker's resolved union constituents                   |
 | `rust`               | The Cargo SemVer reference, which cargo-semver-checks implements               |
 | `go`                 | apidiff's documented rules                                                     |
+| `graphql`            | graphql-js's `findBreakingChanges` and `findDangerousChanges`                  |
 
 Why the official tools aren't invoked, exactly which rules are reproduced, and
 what is `unknown` are in the
@@ -28,8 +33,8 @@ what is `unknown` are in the
 
 ## Use
 
-Copy `api-compatibility.comparator.yaml` into the projection's folder in the
-repository, as `comparator.yaml`, and name it in the projection definition:
+Name it in the projection definition by its ID, the way a built-in renderer is
+named:
 
 ```json
 {
@@ -38,13 +43,24 @@ repository, as `comparator.yaml`, and name it in the projection definition:
   "extractor": "typescript-public-api",
   "renderer": "api",
   "inputs": {"tsconfig": "tsconfig.json"},
-  "comparator": ".github/projections/api/comparator.yaml"
+  "comparator": "api-compatibility"
 }
 ```
 
+`projections explore` proposes every `go-public-api`, `dotnet-public-api`,
+`typescript-public-api`, `rust-public-api` and `graphql-schema` projection with
+it, and `projections adopt` writes it into the definition, so the definition
+shows which comparator applies. The CLI embeds the file, so its rule fixes reach
+every repository with the next CLI, with no copy to fall behind.
+
 `options.ecosystem` selects a rule set when the extractions don't declare
 `metadata.ecosystem`, for example for a custom extractor that writes the same
-contract facts.
+contract facts:
+`"comparator": {"builtin": "api-compatibility", "options": {"ecosystem": "go"}}`.
+
+To change its rules, copy the file into the repository and name its path instead
+(`"comparator": ".github/projections/api.comparator.yaml"`); a copy is yours to
+keep up to date.
 
 ## Output
 
@@ -64,9 +80,10 @@ changes), a status per declaration and a **Breaking only** filter.
 
 [`api-compatibility.comparator.test.yaml`](api-compatibility.comparator.test.yaml)
 states each ecosystem's verdicts on the API renderer's fixtures. In a repository
-whose projection uses the comparator, copy it beside the comparator file, as
-`comparator.test.yaml` (with its fixtures and [`snapshots`](snapshots)), and run
-it with `projections check -p <id> --no-render`; here, the CLI's tests run it:
+that copies the comparator file to change it, as `comparator.yaml` in the
+projection's folder, copy the tests beside it as `comparator.test.yaml` (with
+their fixtures and [`snapshots`](snapshots)) and run them with
+`projections check -p <id> --no-render`; here, the CLI's tests run them:
 
 ```sh
 cargo test -p projections-cli --test comparator_tests   # every comparator test file in the repository
