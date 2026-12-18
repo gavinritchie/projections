@@ -1,5 +1,6 @@
 // A line diff of two texts, as the text-diff renderer draws one.
-import {alignSequences, removalsFirst, type AlignLimits, type AlignStep} from './align.js'
+import {alignSequences, type AlignLimits, type AlignStep} from './align.js'
+import {removalsFirst} from './steps.js'
 import {splitLines, type Line} from './tokens.js'
 
 /** A line diff of two texts (`lineDiff`): both texts' lines, and the steps that align them. */

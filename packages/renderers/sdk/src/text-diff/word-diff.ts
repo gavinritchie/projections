@@ -2,7 +2,8 @@
 // protocol prose (`proseWordDiff`), such as a renderer's details.
 import {proseSpans} from '@githubnext/projections-schemas'
 import {maxTokens} from '../constants.js'
-import {alignedItems, alignSequences, type AlignLimits} from './align.js'
+import {alignSequences, type AlignLimits} from './align.js'
+import {alignedItems} from './steps.js'
 import {wordTokens} from './tokens.js'
 
 /** One run of a word diff: text both passages share, or text only one has. */

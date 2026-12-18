@@ -1,7 +1,5 @@
 // How far each point of an edit graph is from its end, for an alignment's walk (align.ts): by Myers' search, round by
 // round, or, where that would cost more, by a table of every point.
-import {alignTableCells} from '../constants.js'
-
 /**
  * One round of Myers' search: for each diagonal `k` (a point's `i - j`) of the round's parity, the least `i` on it from
  * which the end is at most the round's number of edits away, or -1 when none is. Such points run from there to the
@@ -88,16 +86,19 @@ function tableDistances(a: Int32Array, b: Int32Array): Distances {
 
 /**
  * How far each point of the edit graph of `a` and `b`, neither empty, is from its end, or `undefined` when its start is
- * more than `limit` edits away. Myers' search costs about `n + m` a round, the table of every point `n × m` in all: it
- * searches while that is cheaper, then fills the table when it is no larger than `alignTableCells`, else searches on.
+ * more than `limit` edits away. Myers' search takes about `n + m` steps a round, and by round `d` holds about `d² / 2`
+ * slots; the table of every point takes and holds `n × m`. It searches while that is quicker than the table, then
+ * takes whichever holds less: the table, or the search on to `limit`. So it never holds more than the table would,
+ * however lopsided the sequences, nor, within a limit, more than the search would.
  */
 export function distances(a: Int32Array, b: Int32Array, limit: number): Distances | undefined {
   const cells = a.length * b.length
-  const cheaper = Math.min(limit, Math.floor(cells / (a.length + b.length)))
+  const quicker = Math.min(limit, Math.floor(cells / (a.length + b.length)))
   const rounds: Frontier[] = []
-  if (search(a, b, cheaper, rounds)) return searchedDistances(rounds)
-  if (cheaper === limit) return undefined
-  if (cells <= alignTableCells) {
+  if (search(a, b, quicker, rounds)) return searchedDistances(rounds)
+  if (quicker === limit) return undefined
+  const furthest = Math.min(limit, a.length + b.length)
+  if (cells <= (furthest * furthest) / 2) {
     const table = tableDistances(a, b)
     return table.start <= limit ? table : undefined
   }

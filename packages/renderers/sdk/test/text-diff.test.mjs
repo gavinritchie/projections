@@ -139,6 +139,18 @@ test('alignSequences past its limits keeps the common ends and replaces the midd
   assert.equal(alignSequences([...'abcd'], [...'wxyz'], String, {budget: 10}).minimal, false)
 })
 
+test('alignSequences of sequences of very different lengths holds no more than a table of every pair', () => {
+  // Myers' search alone would hold billions of slots here.
+  const disjoint = alignSequences(
+    Array.from({length: 64}, (_, index) => `a${index}`),
+    Array.from({length: 70_000}, (_, index) => `b${index}`),
+    String,
+    unlimited,
+  )
+  assert.equal(disjoint.minimal, true)
+  assert.equal(disjoint.steps.length, 70_064)
+})
+
 test('alignSequences of sequences of very different lengths stays fast', () => {
   const long = Array.from({length: 200_000}, (_, index) => String(index % 7))
   const {steps, minimal} = alignSequences(['3'], long, String, unlimited)
