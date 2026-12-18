@@ -1,0 +1,95 @@
+import {expect, test, type Page} from '@playwright/test'
+import {openStage} from '@githubnext/projections-renderer-testing/playwright'
+import type {FilterPayload} from '@githubnext/projections-renderer-sdk/protocol'
+import {harnessInspector} from '@githubnext/projections-renderer-harness/playwright'
+
+/**
+ * A switch between the Changes scope and All moves the workflow (`morphLayout`), keeping the card in view where it was
+ * (the kit's `useKeptView`): the person can still pan while it moves, and switching back before it lands moves back.
+ */
+
+const changes: FilterPayload = {query: '', changesOnly: true, ids: null, scope: null}
+const all: FilterPayload = {query: '', changesOnly: false, ids: null, scope: null}
+/** A workflow taller than the stage in All, so the view can be panned while it moves. */
+const scenario = 'github-actions/many'
+/** How far the person pans while the workflow moves, CSS px. */
+const pan = 60
+/** Most a card or arrow may move from one frame to the next while it moves, CSS px: further, it jumped. */
+const step = 120
+
+async function open(page: Page) {
+  const stage = await openStage(page, harnessInspector(), {
+    scenario,
+    width: 1280,
+    height: 800,
+    comparisonMode: 'diff',
+    filter: changes,
+    progress: 1,
+  })
+  await rested(page)
+  return stage
+}
+
+const scroll = (page: Page) => page.frameLocator('#stage-frame iframe').locator('.gha-scroll')
+
+/** Where every card is drawn, joined: the same from one read to the next once the workflow rests. */
+const cards = (page: Page) =>
+  page
+    .frameLocator('#stage-frame iframe')
+    .locator('.gha-canvas')
+    .evaluate(canvas => [...canvas.querySelectorAll('[data-gha-node]')].map(node => JSON.stringify(node.getBoundingClientRect())).join(';'))
+
+/** Resolves once the workflow has stopped moving: its cards drawn in the same places twice running. */
+async function rested(page: Page): Promise<void> {
+  let last = ''
+  await expect
+    .poll(async () => {
+      const now = await cards(page)
+      const same = now === last
+      last = now
+      return same
+    })
+    .toBe(true)
+}
+
+/** Switches to All and, once the new layout is drawn, `during` runs while it moves; resolves with where it rests. */
+async function switchToAll(page: Page, stage: Awaited<ReturnType<typeof open>>, during?: () => Promise<void>) {
+  await stage.filter(all)
+  await expect(scroll(page)).not.toHaveAttribute('aria-busy', 'true')
+  await during?.()
+  await rested(page)
+  return scroll(page).evaluate(element => element.scrollTop)
+}
+
+test('panning while a scope switch moves the workflow keeps the pan', async ({page}, info) => {
+  test.skip(info.project.name !== 'chromium-desktop', 'Reads one desktop browser.')
+  const still = await switchToAll(page, await open(page))
+  const panned = await switchToAll(page, await open(page), () =>
+    scroll(page).evaluate((element, by) => {
+      element.scrollTop += by
+    }, pan),
+  )
+  expect(panned, 'the view stays where the person panned it, rather than scrolled back').toBeCloseTo(still + pan, 0)
+})
+
+test('switching back before a scope switch lands moves the workflow back, nothing jumping', async ({page}, info) => {
+  test.skip(info.project.name !== 'chromium-desktop', 'Reads one desktop browser.')
+  const stage = await open(page)
+  await stage.measure('motionStart')
+  await stage.filter(all)
+  await expect(scroll(page)).not.toHaveAttribute('aria-busy', 'true')
+  await stage.filter(changes)
+  await expect(scroll(page)).not.toHaveAttribute('aria-busy', 'true')
+  await rested(page)
+  const {frames} = await stage.measure<{frames: {ms: number; items: Record<string, [number, number, number, number]>}[]}>('motionRead')
+  const jumps: string[] = []
+  for (const [index, frame] of frames.entries()) {
+    const previous = frames[index - 1]
+    if (!previous) continue
+    for (const [item, [x, y]] of Object.entries(frame.items)) {
+      const was = previous.items[item]
+      if (was && Math.hypot(x - was[0], y - was[1]) > step) jumps.push(`${item} at ${Math.round(frame.ms)} ms`)
+    }
+  }
+  expect(jumps).toEqual([])
+})

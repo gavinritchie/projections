@@ -4,6 +4,15 @@ import {createContext, use, useCallback, useEffect, useId, useLayoutEffect, useM
 import type {RendererClient} from '@githubnext/projections-renderer-sdk/client'
 import {captureGlide, playGlide, type GlideCapture} from '../scope-glide.js'
 
+/**
+ * Subscribes to the host's switches between Changes and All as they arrive, before the renderer draws the new scope:
+ * each listener is called with the page as the old scope drew it still on screen. Returns the unsubscribe.
+ */
+export type ScopeSwitchSubscriber = (listener: () => void) => () => void
+
+/** The shell's scope switch announcements (`useScopeGlide`); absent outside a kit renderer. */
+export const ScopeSwitchContext = createContext<ScopeSwitchSubscriber | undefined>(undefined)
+
 /** Takes whether a part of the picture is still drawing the new scope (`useScopeLanding`). */
 export type ScopeLandingReporter = (part: string, pending: boolean) => void
 
@@ -15,13 +24,14 @@ export const ScopeLandingContext = createContext<ScopeLandingReporter | undefine
  * switches between Changes and All (`scope` given or not): it measures the page as the host's filter arrives, before the renderer
  * draws anything of the new scope, and starts the glide before the new scope is first painted, once no part of
  * the picture is still drawing it (`useScopeLanding`). Under reduced motion (`environment`, the host's) the new scope lands at once.
+ * It also announces each switch as it arrives (`subscribeSwitch`, for `ScopeSwitchContext`).
  */
 export function useScopeGlide(
   root: RefObject<HTMLElement | null>,
   client: RendererClient | undefined,
   scope: unknown,
   environment: {reducedMotion: boolean} | undefined,
-): ScopeLandingReporter {
+): {reportLanding: ScopeLandingReporter; subscribeSwitch: ScopeSwitchSubscriber} {
   const scoped = scope !== undefined
   const reducedMotion = environment?.reducedMotion === true
   const shown = useRef(scoped)
@@ -33,14 +43,23 @@ export function useScopeGlide(
   useLayoutEffect(() => {
     motion.current = !reducedMotion
   }, [reducedMotion])
+  const switchListeners = useRef(new Set<() => void>())
   useEffect(
     () =>
       client?.subscribe(message => {
-        if (message.type !== 'filter' || message.changesOnly === shown.current || !motion.current || !root.current) return
+        if (message.type !== 'filter' || message.changesOnly === shown.current) return
+        for (const listener of switchListeners.current) listener()
+        if (!motion.current || !root.current) return
         captured.current = captureGlide(root.current)
       }),
     [client, root],
   )
+  const subscribeSwitch = useCallback<ScopeSwitchSubscriber>(listener => {
+    switchListeners.current.add(listener)
+    return () => {
+      switchListeners.current.delete(listener)
+    }
+  }, [])
   const play = useCallback(() => {
     const capture = waiting.current
     if (!capture || pending.current.size || !root.current) return
@@ -56,7 +75,7 @@ export function useScopeGlide(
     captured.current = undefined
     play()
   }, [scoped, play])
-  return useMemo<ScopeLandingReporter>(
+  const reportLanding = useMemo<ScopeLandingReporter>(
     () => (part, busy) => {
       if (busy) {
         pending.current.add(part)
@@ -66,6 +85,7 @@ export function useScopeGlide(
     },
     [play],
   )
+  return {reportLanding, subscribeSwitch}
 }
 
 /**

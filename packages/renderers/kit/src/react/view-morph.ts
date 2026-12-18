@@ -53,7 +53,7 @@ export function useViewMorph<F>(frame: F, view: unknown, morph: ViewMorph<F>, op
   const drawn = useRef(frame)
   const seen = useRef({view, document})
   const latest = useRef({frame, travel})
-  const [move, setMove] = useState<{from: F; mix: number}>()
+  const [move, setMove] = useState<{from: F; mix: number; view: unknown}>()
   useLayoutEffect(() => {
     latest.current = {frame, travel}
   })
@@ -77,18 +77,21 @@ export function useViewMorph<F>(frame: F, view: unknown, morph: ViewMorph<F>, op
       const done = elapsed >= duration
       // Drawn in this frame, before its layout and paint, so no painted frame misses a step.
       // eslint-disable-next-line @eslint-react/dom-no-flush-sync -- each step must render in its frame, before its paint.
-      flushSync(() => setMove(done ? undefined : {from, mix: viewChangeMix(elapsed, duration)}))
+      flushSync(() => setMove(done ? undefined : {from, mix: viewChangeMix(elapsed, duration), view}))
       if (!done) handle = requestAnimationFrame(step)
     }
-    setMove({from, mix: viewChangeMix(0, duration)})
+    setMove({from, mix: viewChangeMix(0, duration), view})
     handle = requestAnimationFrame(step)
     return () => cancelAnimationFrame(handle)
   }, [view, document, reducedMotion])
-  const shown = move ? morph(move.from, frame, move.mix) : frame
+  // Only a move to the view asked for: in the render the view changes, the new frame at rest, so what is measured then
+  // (`useKeptView`) is where it goes, not the last change's move. The move to it starts in this commit's effect.
+  const current = move?.view === view ? move : undefined
+  const shown = current ? morph(current.from, frame, current.mix) : frame
   useLayoutEffect(() => {
     drawn.current = shown
   })
-  return {frame: shown, moving: move !== undefined, mix: move?.mix ?? 1}
+  return {frame: shown, moving: current !== undefined, mix: current?.mix ?? 1}
 }
 
 /**

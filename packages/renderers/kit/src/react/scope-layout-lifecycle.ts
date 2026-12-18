@@ -40,6 +40,7 @@ function land(state: Extract<ScopeLayout, {kind: 'laying'}>, event: Extract<Scop
   return scopeLayoutStart(event.scope)
 }
 
+/** The lifecycle of a scope switch of a picture laid out in the background (`ScopeLayout`): `useLaidOutScope` runs it. */
 export const scopeLayoutMachine = defineMachine<ScopeLayout, ScopeLayoutEvent>()({
   states: {
     resting: {on: {asked: ask, laid: ignore}},

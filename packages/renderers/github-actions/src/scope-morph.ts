@@ -46,13 +46,39 @@ export function morphLayout(from: MovingLayout, to: MovingLayout, mix: number, e
   const routes = new Map(
     [...now.routes].map(([key, route]) => {
       const old = was.routes.get(key)
-      if (old) return [key, morphRoute(old, route, mix)]
-      arriving.set(key, arrivalPresence(mix, false))
       const joined = ends.get(key)
+      // A route whose ends leave or reach its cards by the same faces morphs; one whose faces change (the layout turned
+      // from left to right to top to bottom) is drawn again, as it would otherwise cross its cards on the way.
+      if (old && (!joined || sameFaces(old, route, was, now, joined))) return [key, morphRoute(old, route, mix)]
+      arriving.set(key, arrivalPresence(mix, false))
       return [key, followEndpoints(route, away(joined?.from), away(joined?.to))]
     }),
   )
   return {layout: {...now, points, routes}, arriving}
+}
+
+/** The face of a card a point is on, or nearest: across (left or right) or along (top or bottom), and which side. */
+function faceOf(point: Point, centre: Point | undefined, size: {width: number; height: number} | undefined): string {
+  if (!centre || !size || size.width === 0 || size.height === 0) return ''
+  const [dx, dy] = [(point.x - centre.x) / size.width, (point.y - centre.y) / size.height]
+  if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'left' : 'right'
+  return dy < 0 ? 'top' : 'bottom'
+}
+
+/** Whether a route leaves its source card and reaches its target card by the same faces in both layouts. */
+function sameFaces(
+  old: readonly Point[],
+  route: readonly Point[],
+  was: GraphLayout,
+  now: GraphLayout,
+  {from, to}: {from: string; to: string},
+): boolean {
+  const ends = (points: readonly Point[], layout: GraphLayout) => {
+    const [first, last] = [points[0], points.at(-1)]
+    if (!first || !last) return ''
+    return `${faceOf(first, layout.points.get(from), layout.sizes.get(from))} ${faceOf(last, layout.points.get(to), layout.sizes.get(to))}`
+  }
+  return ends(old, was) === ends(route, now)
 }
 
 /** How far the farthest card both layouts draw moves from one to the other, layout units. */

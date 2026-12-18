@@ -6874,6 +6874,19 @@ collapses white space and still ends the line where text keeps it.
 A `title` names what the text stands for when it shows less (a name without the prefix its list shows once): a long
 segment's title has it rather than the text, so hovering it says what hovering what holds it says.
 
+### `CameraOffset`
+
+```ts
+interface CameraOffset
+```
+
+How far the drawing is offset from where the stage lays it out, CSS px, as a scope switch lands.
+
+| Member | Signature | Description |
+|---|---|---|
+| `x` | `x: number` | Across, CSS px. |
+| `y` | `y: number` | Down, CSS px. |
+
 ### `captureGlide`
 
 ```ts
@@ -7815,6 +7828,32 @@ In a static medium (`useMedium`) it draws `still`, its static form (what the con
 it), or nothing. The choice is made as it renders, not hidden afterwards, so the layout is the medium's own. HTML and
 SVG alike: wrap a `<g>` as readily as a `<button>`.
 
+### `KeptViewOptions`
+
+```ts
+interface KeptViewOptions
+```
+
+What `useKeptView` reads of the switch and the picture.
+
+| Member | Signature | Description |
+|---|---|---|
+| `cards` | `cards: string` | The attribute each card carries, naming the same card in both layouts (such as `data-entity-id`). |
+| `laidScope` | `laidScope: string` | The scope the drawn layout was laid out for (`LaidOutScope.laidScope`). |
+| `morphing` | `morphing: boolean` | Whether the cards' own move is under way (`ViewMorphing.moving`), as of the last render. |
+| `reducedMotion` | `reducedMotion: boolean` | The host's reduced motion: the view is only scrolled. |
+| `switching` | `switching: boolean` | Whether a new scope is laid out while the old one's layout is drawn (`LaidOutScope.switching`). |
+
+### `keptViewStyle`
+
+```ts
+keptViewStyle(offset: CameraOffset | undefined, morph: Pick<ViewMorphing<unknown>, "mix" | "moving">): CSSProperties
+```
+
+The style that draws the picture at `offset` from where the stage lays it out (`useKeptView`), `1 - mix` of the way
+through the cards' own move (`useViewMorph`), so the kept card stays put on the cards' clock: spread it onto the
+element the drawing is laid out in.
+
 ### `KindLegend`
 
 ```ts
@@ -8258,6 +8297,8 @@ What moves a scope switch on.
 ```ts
 scopeLayoutMachine: Machine<ScopeLayout, ScopeLayoutEvent, never, never>
 ```
+
+The lifecycle of a scope switch of a picture laid out in the background (`ScopeLayout`): `useLaidOutScope` runs it.
 
 ### `scopeLayoutStart`
 
@@ -8709,6 +8750,34 @@ useHeldPane(): "after" | "before" | undefined
 ```
 
 The held pane this frame shows (`HeldPane`), or undefined.
+
+### `useHeldScale`
+
+```ts
+useHeldScale(scope: string, drawnScale: number, fit: number, view: { moving: boolean; switching: boolean }): HeldScale | undefined
+```
+
+The drawn scale to hold across a switch between Changes and All (`StageZoomOptions.hold`): the scale drawn as `scope`
+changed (`drawnScale`, the last render's), held again as each new fit is measured while the new layout is laid out
+(`switching`) and the view moves to it (`moving`), and let go once the move has run. Without a switch, undefined, so
+the view opens as it always has. Under reduced motion, where nothing moves, it is held until the next switch.
+
+### `useKeptView`
+
+```ts
+useKeptView(scroller: RefObject<HTMLElement | null>, canvas: RefObject<Element | null>, view: KeptViewOptions, keep: () => void): { offset: CameraOffset | undefined; travel: () => number }
+```
+
+Keeps a card the person was looking at where it was on screen across a scope switch, as the graph canvas does, while
+the rest move around it. As the host's new scope arrives (the kit shell's `ScopeSwitchContext`), or else as the
+switch begins (`switching`), it notes where every card and the canvas are; once the
+new scope's layout is drawn (`laidScope` changes), it scrolls so the card both layouts draw that showed most of
+itself in the view is where the new layout puts it under where it was. The cards start their move where the old layout
+put them (`morphLayout`), so the drawing is drawn `offset` away from where the stage lays it out, by how far the
+scroll moved the canvas: draw it at `offset` times `1 - mix` of the cards' own move (`ViewMorphing.mix`), so the kept
+card stays put on the cards' own clock, and add the offset to how far they travel (`travel`), which times the move.
+While the drawing is offset (`morphing`, until at most `cameraHoldMs`), later commits whose fit or padding move it in
+the stage are scrolled back. Under reduced motion it only scrolls. `keep` tells the stage the view was placed.
 
 ### `useKindLabel`
 

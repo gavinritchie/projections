@@ -11,6 +11,9 @@ import {
   useOpeningFloor,
   usePaintGate,
   useScrolledPadding,
+  keptViewStyle,
+  useHeldScale,
+  useKeptView,
   useLaidOutScope,
   useStageZoom,
   useViewMorph,
@@ -32,7 +35,6 @@ import {comparisonSide} from '@githubnext/projections-renderer-sdk/crossover'
 import {centredAcross, openingMargin} from './constants.js'
 import {hiddenNeeds} from './scope.js'
 import {layoutTravel, morphLayout, restingLayout} from './scope-morph.js'
-import {useHeldScale, useKeptView} from './scope-camera.js'
 
 /** What the projection describes, for a revision without it (`AbsentDomain`). */
 export const subjectNoun = 'workflow'
@@ -117,10 +119,15 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
   }, [ready, drawnPadding, model, focus, side, orientation])
   // Across a scope switch the stage keeps its scale, and a card in view stays where it was (`useKeptView`).
   const [morphing, setMorphing] = useState(false)
-  const hold = useHeldScale(switching, scopeKey, drawnScale, fit.scale, morphing)
+  const hold = useHeldScale(scopeKey, drawnScale, fit.scale, {switching, moving: morphing})
   const {zoom, scale, keep} = useStageZoom(scroller, props.onAction, fit.scale, {floor, start, ...(hold ? {hold} : {})})
   if (drawnScale !== scale) setDrawnScale(scale)
-  const camera = useKeptView(scroller, canvas, {switching, laidScope, morphing, reducedMotion: props.reducedMotion}, keep)
+  const camera = useKeptView(
+    scroller,
+    canvas,
+    {switching, laidScope, morphing, reducedMotion: props.reducedMotion, cards: 'data-gha-node'},
+    keep,
+  )
   const resting = useMemo(() => ready && restingLayout(ready.layout), [ready])
   // The cards each arrow joins, so one only the new layout draws stays on its cards while they move.
   const ends = useMemo(() => new Map(graph.links.map(link => [link.key, {from: link.from, to: link.to}])), [graph])
@@ -133,9 +140,7 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
   if (morphing !== morph.moving) setMorphing(morph.moving)
   const moving = morph.frame
   // Where the kept card stays: the drawing's offset, gone by the end of the cards' move, on its clock.
-  const rest = 1 - morph.mix
-  const cameraStyle: CSSProperties =
-    camera.offset && morph.moving ? {transform: `translate(${camera.offset.x * rest}px, ${camera.offset.y * rest}px)`} : {}
+  const cameraStyle = keptViewStyle(camera.offset, morph)
   if (!graph.nodes.length) {
     // A side without the workflow file says the change adds or removes it: it isn't a workflow without jobs.
     const shown = comparing && side !== 'diff' ? side : undefined
