@@ -1,228 +1,344 @@
 # Proposal: an extractor SDK for every ecosystem
 
-Status: **proposed; every question is decided** (see [decided](#decided)), and
-none remain open. Nothing here is implemented. This proposal designs the
-infrastructure for publishing an extractor SDK per language, in order: where
-each layer of an extractor lives (read, facts and build), the one contract the
-SDKs share, what is generated from it and what is written by hand, one
-conformance suite, packaging per ecosystem, the changes to the decomposition
-rule and its gate, conventions in three tiers (declarative inputs, CEL hooks and
-code) with every built-in classified by the tiers it needs, what this means for
-built-ins that read configuration rather than a programming language, and the
-order of work. A language-neutral post-processing alternative is described and
-deferred.
+Status: **proposed; the model is decided and its details are open** (see
+[decided](#decided) and [open questions](#open-questions)). Nothing here is
+implemented. This revision makes every integration an extension: core has one
+seam, a versioned extension protocol, and each integration is a library of
+small, typed steps with a version of its own, written in its ecosystem's
+language and pinned by its package manager, or bundled with the CLI in Rust for
+a language-neutral format. It replaces the previous revision's facts seam. The
+rest designs what that model needs, in order: the one contract the SDKs share,
+what is generated from it and what is written by hand, one conformance suite,
+packaging per ecosystem, the changes to the decomposition rule and its gate,
+conventions in three tiers with every built-in classified by the tiers it needs,
+what this means for built-ins that read configuration, and the order of work. A
+language-neutral post-processing alternative is described and deferred.
 
 ## Decision summary
 
-**The rule.** An extractor has three layers
-([where each layer lives](#where-each-layer-lives)). **Read** gets the model out
-of the source with whatever reads it most definitively: the ecosystem's own
-toolchain when it exposes a documented, versioned model, and otherwise our own
-parser, usually in Rust. **Facts**, typed and published, are always the seam
-between read and build, so the two may be in different languages
-([the facts seam](#the-facts-seam)). **Build** turns facts into items with the
-default passes, and a team's passes compose with them in the same process, so
-build is in the language the built-in's users extend it in: the ecosystem's
-language for built-ins with a code audience (dependency injection, request
-flows, routes, public APIs, data and schema tools), and Rust for formats,
-lockfiles and configuration. No built-in builds in two languages. After phase 1
-the .NET built-ins build in C#; there are no in-process hooks.
+**Integrations are extensions**
+([integrations as extensions](#integrations-as-extensions)). Core, the Rust CLI,
+has one seam: a versioned extension protocol, in which an extension takes the
+repository and its options and returns an extraction. Core versions the protocol
+and the extraction format, and those rarely break. Each extension has a semantic
+version of its own, so a breaking change in one ecosystem never bumps core's
+major version. An extension for a code ecosystem is written in that ecosystem's
+language and installed and pinned by its package manager, as a development
+dependency. Extensions for language-neutral formats (Kubernetes, OpenAPI, GitHub
+Actions and the like) are written in Rust and bundled with the CLI, each with
+its own version, so they work with no setup. Comparisons extract each side with
+the extension version pinned at that commit.
 
-**Facts are a flat array of tagged objects.** Each fact has a `kind`, namespaced
-by library (`efcore.entity`), and, when other facts refer to it, an `id`; facts
-refer to each other by ID, never by nesting. What counts as a fact will keep
-changing, so facts change kind by kind rather than as one versioned document:
-within a kind only additively, a breaking change mints a new kind, readers skip
-what they don't know, and new kinds can start experimental. A CI gate holds
-stable kinds to that ([the shape of facts](#the-shape-of-facts),
-[how facts change](#how-facts-change)).
+**An extension is a library of steps**
+([decomposition](#an-extension-is-a-library-of-steps)). It's small, typed,
+public steps (for Prisma, something like `readSchema`, `resolveRelations`,
+`applyNaming` and `toItems`), and its default extractor is a short, readable
+function that calls them in order. A team's local extension writes its own
+version of that function and can insert, replace or drop code between any two
+steps. There are no fixed hook points and no single facts slot. The steps run in
+the team's process, in its language, which is why an extension is written in its
+ecosystem's language.
+
+**No facts layer in core.** Core sees only extractions. How an extension reads
+its source, and any helper it runs, are its own: the .NET extensions still run a
+helper that loads the application and passes JSON to their C# code, but that
+JSON is private to them. A team that needs facts of its own adds a step in a
+local extension.
 
 **Most conventions need no code.** Conventions come in
-[three tiers](#conventions-in-three-tiers): declarative `inputs.conventions`,
-CEL hooks for computed cases (the interpreter comparators and rules already
-use), and code as the deep fallback. There is one `inputs.conventions` shape,
-with shared sections and per-format ones. Tiers 1 and 2 need no `--trust` and no
-SDK in the team's language: the Projections engine evaluates them over a
-built-in's facts and its built items, the same way for every built-in, whatever
-its read and build languages. Of 46 built-ins, 37 need only tiers 1 and 2, two
-need none, and seven need code regularly: the four dependency injection
-built-ins, `go-request-flows`, `rails-routes` and `phoenix-routes`
+[three tiers](#conventions-in-three-tiers): options, whose schema each extension
+declares and core validates; CEL rules over any extraction, which core
+evaluates; and, as the deep fallback, a local extension in the repository that
+composes a published extension's steps with its own. Tiers 1 and 2 need no
+`--trust` and no SDK in the team's language. Of 46 built-ins, 37 need only tiers
+1 and 2, two need none, and seven need code regularly: the four dependency
+injection built-ins, `go-request-flows`, `rails-routes` and `phoenix-routes`
 ([every built-in by tier](#every-built-in-by-tier)).
 
-**SDK order.** Phase 0 puts the three SDKs we have (and the runner's Python
-module) under one generated contract and one conformance suite. Phase 1 is the
-.NET SDK (`net10.0`), with `dotnet-di`, `efcore-schema` and
-`dotnet-public-api`'s libraries in C#; from then those three built-ins require a
-.NET 10 runtime. Java (`spring-di`) is next. After that, demand decides (issues,
-discussions, contributors, trials), defaulting to the tier order: Ruby and
-Elixir (route DSLs, starting with the evaluator boundary
-[their phase](#then-by-demand) designs), then Python and PHP. Prisma's and
-GORM's builds move to TypeScript and Go, whose SDKs exist, after phase 1
-([builds that move to SDKs we have](#builds-that-move-to-sdks-we-have)). Tier 1
-and 2 conventions ship alongside the .NET phase, built-in by built-in.
+**Migration, with no big bang** ([order of work](#order-of-work)). First, every
+built-in runs through the extension protocol in process, each with its own
+version. Then they move out, one at a time, to extensions in their ecosystems:
+the .NET ones first, on the .NET SDK (`net10.0`), from which they require a .NET
+10 runtime; Java (`spring-di`) next; then demand decides (issues, discussions,
+contributors, trials), defaulting to the tier order: Ruby and Elixir, then
+Python and PHP. Prisma and GORM move to the TypeScript and Go SDKs, which exist.
+A new built-in for a code ecosystem, such as Drizzle
+([#1280](https://github.com/githubnext/projections/pull/1280)), may land bundled
+and move out later. We're before 1.0, so a move may change an extension's API.
 
 **Generated from one source** (the published JSON Schemas, plus a new `sdk.ts`
 contract for what isn't a schema), by our own generator in `tools/sdkgen/`:
 protocol types, domain data types, constants and limits, the diagnostics
-envelope's codes, token weights, shared messages, a schema and type per fact
-kind, and the concept table. The Rust SDK gains a typed `schema` module, adopted
-incrementally by new or touched built-ins. Each runtime and every ecosystem
-library stays hand-written. quicktype, measured on our schemas, drops the
-`if`/`then` refinements and fails for Python and Java
-([why our own](#our-generator-or-an-off-the-shelf-one)).
+envelope's codes, token weights, shared messages and the concept table. The Rust
+SDK gains a typed `schema` module, adopted incrementally by new or touched
+built-ins. Each runtime and every extension stays hand-written. quicktype,
+measured on our schemas, drops the `if`/`then` refinements and fails for Python
+and Java ([why our own](#our-generator-or-an-off-the-shelf-one)).
 
 **One conformance suite**: shared fixtures and expected outputs in
 `packages/schemas/fixtures/sdk/`, one runner, a small driver per SDK, gaps
 declared in one file, seeded from `sdk-go`'s `conformance_test.go` and
 `drift_test.go` ([the suite](#one-conformance-suite)).
 
-**Packaging**: every package at the CLI's version, in lockstep, named
-`GitHubNext.Projections.*` (NuGet), `com.githubnext.projections:<artifact>`
-(Maven), `githubnext-projections` (PyPI, RubyGems) and `githubnext_projections`
-(Hex). Registry ownership and approval are deferred, so every SDK ships through
-release assets and Git tags until then, npm included. Swift and PHP ship from
-mirror repositories (`githubnext/projections-swift`, `-php`), synced by the
-Release workflow, built only when each SDK starts. Our builds never consume our
-own packages from a registry ([packaging](#packaging-and-distribution)).
+**Packaging**: every SDK package at the CLI's version, in lockstep, and every
+extension at its own version, named `GitHubNext.Projections.*` (NuGet),
+`com.githubnext.projections:<artifact>` (Maven), `githubnext-projections` (PyPI,
+RubyGems) and `githubnext_projections` (Hex). Registry ownership and approval
+are deferred, so every package ships through release assets and Git tags until
+then, npm included. Swift and PHP ship from mirror repositories
+(`githubnext/projections-swift`, `-php`), synced by the Release workflow, built
+only when each SDK starts. Our builds never consume our own packages from a
+registry ([packaging](#packaging-and-distribution)).
 
-**Rust builds that move.** A built-in whose build belongs in its ecosystem's
-language keeps its Rust passes only until that language's library ships, and
-they are removed in that same release with a migration note: `dotnet-services`
-(`dotnet-di`) in the .NET release, `spring-beans` (`spring-di`) and `jpa`'s
-passes in the Java one, `python-api`, `django-models` and `django`'s passes in
-the Python one, and likewise for Prisma and GORM (TypeScript and Go), Ruby,
-Elixir, PHP and Swift. A Rust reader stays, as that built-in's read layer. No
-long-term support and no parallel maintenance: most first shipped in 0.7.0, so
-nobody depends on them yet, we're at 0.x, and keeping both would double the
-work. Until then they are marked provisional. `efcore-schema`'s Rust library
+**Rust libraries that move.** A Rust library for an integration that moves out
+to its ecosystem stays only until its extension ships, and is removed in that
+same release with a migration note: `dotnet-services` (`dotnet-di`) in the .NET
+release, `spring-beans` (`spring-di`) in the Java one, and so on. No long-term
+support and no parallel maintenance: most first shipped in 0.7.0, so nobody
+depends on them yet, we're at 0.x, and keeping both would double the work. Until
+then they are marked provisional. `efcore-schema`'s Rust library
 ([#1185](https://github.com/githubnext/projections/pull/1185)) and
 `dotnet-public-api`'s decomposition are held until phase 1, with no provisional
-merge. Configuration-format and lockfile libraries keep both layers in Rust,
-which is their home under this proposal
-([libraries already shipped](#libraries-already-shipped-in-rust)).
+merge. Bundled extensions keep their Rust libraries, which are their home
+([built-ins that move out](#built-ins-that-move-out)).
 
 **Option B**, a transform over a built-in's finished extraction in any language,
 is **held**, to avoid too many ways to do the same thing. It is revisited only
 on a demonstrated gap ([option B](#option-b-post-processing-in-any-language)).
 
-**Decided**: every question, recorded in [decided](#decided), including the
-latest: where each layer of an extractor lives, and that tiers 1 and 2 belong to
-the engine. No questions remain open.
+**Decided**: the model, recorded in [decided](#decided). Its details are
+[open questions](#open-questions): references across extensions, renderers, the
+bundled set, the protocol's transport, trust, and expressions inside an
+extension's options.
 
-## Where each layer lives
+## Integrations as extensions
 
-Decided by the owner on 2026-12-17. An extractor has three layers:
+Decided by the owner on 2026-12-17. It replaces the previous revision's facts
+seam, in which a built-in's reader wrote a facts document that core carried to a
+library in another language. That made facts a second contract core had to
+version for every ecosystem, split one integration across two languages, and
+gave a team one place to add its own facts, after the reader, rather than
+anywhere it needed them.
 
-1. **Read**: get the model out of the source. Its language follows whatever
-   reads the source most definitively: the ecosystem's own toolchain if it
-   exposes a documented, versioned model (a C# helper that loads the
-   application, the TypeScript compiler, Prisma 8's `contract.json`); otherwise
-   our own parser, usually in Rust.
-2. **Facts**: the typed, published, language-neutral contract between read and
-   build: JSON, with a schema per kind
-   ([the shape of facts](#the-shape-of-facts)). Facts are always the seam, so
-   read and build may be in different languages.
-3. **Build the extraction**: the default passes turn facts into entities and
-   relationships, and a team's passes compose with them. Composition happens in
-   one process (`before`, `after`, `replace` and `without`, plus the
-   preservation check), so the default passes and a team's passes must share a
-   language. That language is the one the built-in's users write extensions in.
+### One seam: the extension protocol
 
-**Tiers 1 and 2 belong to the engine.** Static `inputs.conventions` and CEL
-hooks ([conventions in three tiers](#conventions-in-three-tiers)) aren't part of
-any layer, and no SDK exports them as passes. The Projections engine evaluates
-them over a built-in's facts and its built items, the same way for every
-built-in, independent of the read and build languages. Their order around the
-passes is fixed:
+Core, the Rust CLI, talks to every integration the same way. An extension takes
+the repository and its options and returns an extraction: the
+[extractor request](../../../packages/schemas/schemas/extractor-request/v0.json)
+and [extraction](../../../packages/schemas/schemas/extraction/v0.json) that
+custom extractors already use. Core versions the two:
 
-- **Conventions over facts** apply where the facts cross the seam, before the
-  first pass, so every default pass and every team pass sees their result: a
-  `Rollout` declared a workload is a workload to every pass. `workloads` and
-  `naming` are of this kind.
-- **Conventions over items** apply after the last pass, to the built items: they
-  see the items a team's pass added, and no pass sees their result. `fields`,
-  `groups`, `references`, `exclude` and `mark` are of this kind; a hook here
-  sees one item and the facts.
+- **The protocol** (`protocolVersion`) and **the extraction format**
+  (`extraction/v0` and the domain schemas) are core's, and they rarely break.
+- **Each extension has its own semantic version.** When an ecosystem breaks (a
+  framework's new major version, a new schema language), its extension takes a
+  major version, and core doesn't.
 
-The route DSLs' `macros` are the exception for now: a macro expands inside the
-Rails, Phoenix and Laravel evaluators, which are those built-ins' read layer, so
-the evaluator applies it, on the same interpreter, until
-[their phase](#then-by-demand) designs the boundary.
+Precedents:
 
-**Where build lives depends on the audience.**
+- **Terraform providers**, the closest. Terraform core speaks a versioned plugin
+  protocol to providers, each released and versioned on its own, and a
+  configuration's lock file pins each provider's version.
+- **ESLint and Prettier plugins**: npm packages with their own versions, which
+  declare the core versions they support, installed and pinned by the project's
+  package manager.
+- **`gh` and `az` extensions**: separate repositories and versions behind one
+  command line. Unlike those, which the CLI installs, ours are installed by the
+  ecosystem's package manager.
 
-- Built-ins whose users regularly need tier 3, or that have a code audience in
-  an ecosystem language, build in that language: dependency injection, request
-  flows, routes and public APIs, and data and schema tools such as Prisma,
-  Drizzle, EF Core and Django. That's TypeScript, C#, Python and Go, and Java,
-  Ruby, Elixir, PHP and Swift as their SDKs arrive. Until a language's SDK
-  ships, its built-ins build in Rust; the build then moves whole, in one
-  release, and the Rust passes are removed in it
-  ([libraries already shipped](#libraries-already-shipped-in-rust)).
-- Formats, lockfiles and configuration build in Rust: the dependency built-ins,
-  Kubernetes, Terraform, Tetragon, GitHub Actions, OpenAPI, ARM, GraphQL, SQL,
-  Aspire's app model and the repository built-ins.
-- No built-in builds in two languages: there is no parallel maintenance.
+### An extension is a library of steps
 
-[The problem](#the-problem)'s table lists every built-in's read language and
-build language, today and under this rule.
+This is what [decomposable built-ins](../decomposable-built-ins.md) means for an
+extension. An extension is a library of small, typed, public steps, and its
+default extractor is a short, readable function that calls them in order. For
+Prisma:
 
-**The trade-off.** Building in the ecosystem's language requires that runtime on
-every run, even for a team that never writes a pass: Node for Prisma, .NET 10
-for `dotnet-di`. That's acceptable because Projections runs last in CI, after
-the project's toolchain is installed, and we never download runtimes. Building
-in Rust keeps a single binary, but forces a team's passes into Rust.
+```ts
+export async function extract(request: Request): Promise<Extraction> {
+  const schema = await readSchema(request)
+  const related = resolveRelations(schema)
+  const named = applyNaming(related, request.options.naming)
+  return toItems(named)
+}
+```
 
-**Worked examples.**
+A team's local extension writes its own version of that function. It can insert
+code between any two steps, replace a step or drop one. Larkspur marks
+soft-deleted models with a `/// @softDelete` documentation comment, and a review
+should show which models are soft-deleted:
 
-- **Prisma 5 to 7** reads with our Rust parser, because Prisma offers no
-  documented, stable model (its DMMF is explicitly unstable), emits `prisma.*`
-  facts and builds in TypeScript. **Prisma 8** reads its documented, versioned
-  `contract.json`, in TypeScript.
-- **Drizzle** (not a built-in yet) reads drizzle-kit's migration snapshots,
-  emits `drizzle.*` facts and builds in TypeScript. Reading the snapshots in
-  Rust is fine if their format is versioned, which is still to be confirmed.
-- **.NET** already follows the pattern: the C# helper gathers facts, and C#
-  builds ([phase 1](#phase-1-the-net-sdk-and-its-libraries)).
+```ts
+import {main, readSchema, resolveRelations, applyNaming, toItems, type PrismaSchema} from '@githubnext/projections-prisma'
 
-**Words.** This document calls layer 3 building the extraction, and says a pass
-adds items; renderers draw. Today's APIs say `draw` (`Draw` in C#) for adding
-items to the extraction, as the TypeScript public API library's `api.draw` and
-[the C# sketch](#a-c-extension)'s `Graph.Draw` do. This document doesn't rename
-them; a rename is a possible follow-up before 1.0.
+function markSoftDeletes(schema: PrismaSchema): PrismaSchema {
+  for (const model of schema.models) {
+    if (model.documentation.includes('@softDelete')) model.data.softDelete = true
+  }
+  return schema
+}
+
+await main(async request => {
+  const schema = await readSchema(request)
+  const related = markSoftDeletes(resolveRelations(schema))
+  const named = applyNaming(related, request.options.naming)
+  return toItems(named)
+})
+```
+
+There are no fixed hook points and no single facts slot: a team adds its own
+facts with a step wherever it needs them, before naming or after it, and core
+never sees anything but the extraction. That requires, of every extension:
+
+- **Intermediate values have public types**: `PrismaSchema` and each step's
+  other inputs and outputs are documented, exported types, so a team's step
+  reads and writes the same model the extension's steps do.
+- **The default composition stays short enough to copy.** It's a few lines that
+  name each step, so a team starts from it rather than from a blank file.
+- **Step signatures are covered by the extension's semantic version.** Renaming
+  a step, changing its types or removing it is a breaking change, like any other
+  public API.
+- **Steps run in process, in the team's language.** A team's step takes the
+  extension's typed values and returns them, with no serialization between
+  steps. That's the real reason an extension is written in its ecosystem's
+  language: it's where its users write the code that goes between its steps.
+
+**The trade-off.** A team that rewrites the composition doesn't automatically
+pick up a change to the default order: if a release adds a step to the default,
+a team's copy runs without it until the team adds it. Two things keep that
+small: the default composition stays short, so a difference is easy to see, and
+an extension's changelog calls out every change to its default composition, with
+the line to add. An SDK may also offer named passes (`before`, `after`,
+`replace` and `without` over a list of steps) for an extension whose steps share
+one state, as the [pass contract](../extractor-passes.md) describes, but those
+are a convenience: the extension point is the steps and their types.
+
+Core has no facts layer and no notion of drawing: it receives an extraction.
+Today's APIs say `draw` (`Draw` in C#) for adding items to an extraction, as the
+TypeScript public API library's `api.draw` does. This proposal says "add"; a
+rename is a possible follow-up before 1.0.
+
+### Written and pinned in its ecosystem
+
+An extension for a code ecosystem is written in that ecosystem's language, on
+its SDK, and the ecosystem's package manager installs and pins it: for example
+`@githubnext/projections-prisma` as an npm development dependency, or
+`GitHubNext.Projections.Extractors.DotnetServices` as a NuGet package reference.
+A definition names the extension, and core starts it with the ecosystem's
+runtime from the dependencies the repository installed. Core never installs one:
+if it's missing, the extraction fails, naming the package and how to add it.
+This works because:
+
+- **Projections runs last in CI**, after the project's toolchain is installed,
+  so the runtime is already there.
+- **The lockfile pins the version**, as it pins every other development tool,
+  and an upgrade is a reviewed change to the lockfile.
+- **Nothing is downloaded silently.** The team's package manager fetches the
+  extension, as it fetches everything else; Projections never puts a package or
+  a runtime on a machine.
+- **A team's code is in its own language**, and composes the steps of the
+  extension it already depends on.
+
+The cost: such an extension needs its runtime on every run, even for a team that
+never writes a step of its own, such as Node for Prisma and .NET 10 for
+`dotnet-di`. Running last in CI makes that acceptable.
+
+### Bundled extensions for language-neutral formats
+
+Formats that belong to no programming language (Kubernetes manifests, OpenAPI
+documents, GitHub Actions workflows, Terraform and the other
+[configuration formats](#built-ins-that-read-configuration)) get extensions
+written in Rust and bundled with the CLI. Each still has its own version, speaks
+the same protocol and is a library of steps, and it ships with the CLI, so a
+repository with no setup still gets it. How the bundled set and its versions are
+chosen is an [open question](#open-questions).
+
+### Comparisons pin each side
+
+Each side of a comparison is extracted with the extension version pinned at that
+commit. A pull request that upgrades an extension shows that upgrade's effect as
+its own diff, beside the code it changes, which is what a reviewer should see.
+That follows from [the invariant](../../../CONTRIBUTING.md#invariants): the CI
+job that installed a commit's dependencies projects that commit, and the base
+side comes from the base commit's own artifact.
+
+### Helpers stay inside the extension
+
+An extension may run whatever it needs to read its source. The .NET extensions
+still build the project and run a prebuilt helper that loads the application in
+its own process and passes JSON to their C# code, so neither the extension nor a
+team's code compiles against the application's EF Core or Roslyn. That JSON is
+the extension's own, not a core concept: the [facts](../../contracts/facts.md)
+document {PR1289} specified becomes the .NET extensions' internal format, and
+core neither reads nor versions it.
+
+### Migration, with no big bang
+
+1. **Every built-in through the protocol, in process.** Each built-in runs
+   through the same protocol as an extension, still inside the CLI, with a
+   version of its own and its options schema declared. Extractions don't change
+   ([the phase](#every-built-in-through-the-protocol)).
+2. **Out, one at a time.** Each integration for a code ecosystem then moves out
+   to an extension in its ecosystem's language, in a release whose changelog
+   says so, with a migration note. We're before 1.0, so a move may break an
+   extension's API.
+3. **New built-ins may start bundled.** Drizzle ({PR1280}) can land as a bundled
+   built-in now and move out to TypeScript later.
+
+[The problem](#the-problem)'s table lists where each built-in is today and where
+it goes.
+
+### Worked examples
+
+- **Prisma** becomes `@githubnext/projections-prisma`, in TypeScript, pinned in
+  the team's `package.json`. How `readSchema` reads the schema (a port of
+  today's Rust parser, a parser compiled into the package, or Prisma 8's
+  documented, versioned `contract.json`) is the extension's choice, and changing
+  it is a release of the extension, not of core.
+- **Drizzle** lands bundled ({PR1280}) and later moves out to TypeScript.
+- **.NET**: `dotnet-di`, `efcore-schema` and `dotnet-public-api` become C#
+  extensions on the .NET SDK, running their helper privately
+  ([phase 1](#phase-1-the-net-sdk-and-its-libraries)).
+- **Kubernetes** stays bundled, in Rust; a team's rare tier 3 is a local Rust
+  extension that composes its library's steps.
 
 ## The problem
 
 A team that extends a built-in writes a custom extractor that composes the
-built-in's public library with passes of its own
+built-in's public library with code of its own
 ([decomposable built-ins](../decomposable-built-ins.md)). Today that library is
 almost always a Rust crate. Only two ecosystems have another choice: TypeScript
 (`@githubnext/projections-sdk`, for `typescript-public-api`, `effect-di` and
-`nestjs-di`) and Go (`sdk-go`, for `go-request-flows` and `go-public-api`).
+`nestjs-di`) and Go (`sdk-go`, for `go-request-flows` and `go-public-api`). And
+every built-in ships inside the CLI, at the CLI's version: a change to how one
+ecosystem is read is a release of all of Projections.
 
-| Built-in                                                                   | Library                                                 | Read                                                                                    | Build today | Build under this proposal |
-| -------------------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------- | ------------------------- |
-| `dotnet-di`                                                                | `dotnet-services`                                       | a C# helper that loads the application                                                  | Rust        | C#                        |
-| `efcore-schema` (#1185, open)                                              | `efcore`                                                | the same C# helper                                                                      | Rust, held  | C#                        |
-| `dotnet-public-api` (pending)                                              | none: the C# helper builds it all                       | the C# helper, with the SDK's Roslyn                                                    | C#, private | C#                        |
-| `spring-di`                                                                | `spring-beans`                                          | a Java helper that starts the context                                                   | Rust        | Java                      |
-| `jpa-schema`                                                               | `jpa`                                                   | Rust reads Java and Kotlin source                                                       | Rust        | Java                      |
-| `python-public-api`                                                        | `python-api`                                            | a Python helper that reads `ast`                                                        | Rust        | Python                    |
-| `django-schema`                                                            | `django-models`                                         | a Python helper that imports the models                                                 | Rust        | Python                    |
-| `django-migrations`                                                        | `django`                                                | Rust reads migrations                                                                   | Rust        | Python                    |
-| `rails-routes`, `rails-schema`                                             | `rails-routing`, `active-record`                        | Rust reads Ruby                                                                         | Rust        | Ruby                      |
-| `phoenix-routes`, `ecto-schema`                                            | `phoenix-routing`, `ecto`                               | Rust reads Elixir                                                                       | Rust        | Elixir                    |
-| `laravel-routes`, `laravel-schema`, `php-public-api`                       | `laravel-routing`, `laravel-database`, `php-api`        | Rust reads PHP                                                                          | Rust        | PHP                       |
-| `swift-public-api`                                                         | `swift-api`                                             | Rust reads Swift symbol graphs                                                          | Rust        | Swift                     |
-| `prisma-schema`                                                            | `prisma`                                                | Rust reads the schema; under this proposal, TypeScript reads Prisma 8's `contract.json` | Rust        | TypeScript                |
-| `go-orm-schema`                                                            | `go-orm`                                                | Rust reads Go source                                                                    | Rust        | Go                        |
-| `typescript-public-api`, `effect-di`, `nestjs-di`                          | exports of `@githubnext/projections-sdk`                | the TypeScript compiler                                                                 | TypeScript  | TypeScript                |
-| `go-request-flows`, `go-public-api`                                        | `requestflows`, `publicapi`                             | Go's own packages, through `go-support`                                                 | Go          | Go                        |
-| `rust-public-api`                                                          | `rust-api`                                              | Rust reads rustdoc JSON                                                                 | Rust        | Rust                      |
-| `aspire-app-model`                                                         | `aspire`                                                | Rust reads the AppHost's C# source                                                      | Rust        | Rust                      |
-| `github-actions-jobs`, `terraform-*` and the other configuration built-ins | see [configuration](#built-ins-that-read-configuration) | Rust reads configuration                                                                | Rust        | Rust                      |
-| the `*-dependencies` built-ins                                             | one per ecosystem (`bundler`, `nuget`, …)               | Rust reads manifests and lockfiles                                                      | Rust        | Rust                      |
-| `code-statistics`, `repository-map` and the other repository built-ins     | `code-counts`, `repository-layout`, …                   | Rust reads the repository                                                               | Rust        | Rust                      |
+| Built-in                                                               | Library today                                           | Language today                                     | Under this proposal            |
+| ---------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------- | ------------------------------ |
+| `dotnet-di`                                                            | `dotnet-services`                                       | Rust, over a C# helper that loads the application  | a C# extension, on NuGet       |
+| `efcore-schema` (#1185, open)                                          | `efcore`                                                | Rust, over the same C# helper; held                | a C# extension, on NuGet       |
+| `dotnet-public-api` (pending)                                          | none: the C# helper builds it all                       | C#, private                                        | a C# extension, on NuGet       |
+| `aspire-app-model`                                                     | `aspire`                                                | Rust, reading the AppHost's C# source              | a C# extension, on NuGet       |
+| `spring-di`                                                            | `spring-beans`                                          | Rust, over a Java helper that starts the context   | a Java extension, on Maven     |
+| `jpa-schema`                                                           | `jpa`                                                   | Rust, reading Java and Kotlin source               | a Java extension, on Maven     |
+| `python-public-api`                                                    | `python-api`                                            | Rust, over a Python helper that reads `ast`        | a Python extension, on PyPI    |
+| `django-schema`                                                        | `django-models`                                         | Rust, over a Python helper that imports the models | a Python extension, on PyPI    |
+| `django-migrations`                                                    | `django`                                                | Rust, reading migrations                           | a Python extension, on PyPI    |
+| `rails-routes`, `rails-schema`                                         | `rails-routing`, `active-record`                        | Rust, reading Ruby                                 | Ruby extensions, on RubyGems   |
+| `phoenix-routes`, `ecto-schema`                                        | `phoenix-routing`, `ecto`                               | Rust, reading Elixir                               | Elixir extensions, on Hex      |
+| `laravel-routes`, `laravel-schema`, `php-public-api`                   | `laravel-routing`, `laravel-database`, `php-api`        | Rust, reading PHP                                  | PHP extensions, on Composer    |
+| `swift-public-api`                                                     | `swift-api`                                             | Rust, reading Swift symbol graphs                  | a Swift extension, on SwiftPM  |
+| `prisma-schema`                                                        | `prisma`                                                | Rust, reading the schema                           | a TypeScript extension, on npm |
+| `go-orm-schema`                                                        | `go-orm`                                                | Rust, reading Go source                            | a Go extension, a Go module    |
+| `typescript-public-api`, `effect-di`, `nestjs-di`                      | exports of `@githubnext/projections-sdk`                | TypeScript, over the compiler                      | TypeScript extensions, on npm  |
+| `go-request-flows`, `go-public-api`                                    | `requestflows`, `publicapi`                             | Go, through `go-support`                           | Go extensions, Go modules      |
+| `rust-public-api`                                                      | `rust-api`                                              | Rust, reading rustdoc JSON                         | bundled, in Rust               |
+| configuration built-ins, `graphql-schema`, `sql-schema`                | see [configuration](#built-ins-that-read-configuration) | Rust                                               | bundled, in Rust               |
+| the `*-dependencies` built-ins                                         | one per ecosystem (`bundler`, `nuget`, …)               | Rust, reading manifests and lockfiles              | bundled, in Rust, for now      |
+| `code-statistics`, `repository-map` and the other repository built-ins | `code-counts`, `repository-layout`, …                   | Rust                                               | bundled, in Rust               |
+
+The dependency built-ins read lockfiles without their ecosystem's runtime, so
+they stay bundled for now; whether any of them moves is part of the
+[open question](#open-questions) about the bundled set.
 
 An all-C# repository that wants its own dependency injection conventions on top
 of `dotnet-di` has to add a Cargo crate, a Rust toolchain and Rust code to its
@@ -237,8 +353,8 @@ The .NET case is the sharpest. The C# helper
 ([`dotnet-support/helper`](../../../packages/extractors/dotnet-support/helper))
 already does the real work: it loads the application, reads its service
 collection and EF Core model, and reads the public API with the SDK's own
-Roslyn. Rust builds the project, starts the helper, parses its failures and
-turns the facts into items.
+Roslyn. Rust builds the project, starts the helper, parses its failures and adds
+the items.
 
 More SDKs are coming. Each one, written by hand from the others, would repeat
 work that already drifts across the three we have: the protocol's types are
@@ -409,11 +525,7 @@ Generated, from one source:
 5. **Message templates** for the shared protocol messages
    (`A warning needs a message, a nonempty string, not %s`), so every SDK says
    the same words without copying them.
-6. **Fact kinds**: per kind, its schema as a record; per library, a tagged union
-   over the kinds it reads, with an `Unknown` variant that keeps the raw object;
-   and the facts envelope as a protocol message (see
-   [the shape of facts](#the-shape-of-facts)).
-7. **The concept table** in the extractor contract, from the contract source's
+6. **The concept table** in the extractor contract, from the contract source's
    names per language, so the document, the test and the SDKs can't disagree.
 
 Hand-written, idiomatic, in each SDK:
@@ -424,8 +536,7 @@ Hand-written, idiomatic, in each SDK:
 - the token estimator's algorithm (the weights are generated);
 - subprocesses, environment grants and trust checks;
 - the pass primitives and the conformance harness;
-- every ecosystem library: its facts lookups, passes, default composition and
-  `main`.
+- every extension: its steps, their types, its default composition and `main`.
 
 Hand-written code is held to the contract by the
 [conformance suite](#one-conformance-suite), not by generation.
@@ -528,13 +639,7 @@ outputs:
 | `tokens`       | `token-estimates.json`, unchanged                                       | text, version, family; the estimate                                                                       |
 | `composition`  | the pass contract                                                       | passes and operations; the order, or the error naming the passes the composition has                      |
 | `preservation` | `compose` and `flowstest`                                               | a built-in's and an extension's extraction; accepted, or the item and field that changed                  |
-| `facts`        | new, from [how facts change](#how-facts-change)                         | a facts document; the union it reads into, and the document it writes back                                |
 | `redaction`    | #1179's `redaction.json`, once it lands                                 | as #1179 defines                                                                                          |
-
-**Facts cases** hold every SDK to the open-world rules: an unknown kind is
-skipped by passes and kept as `Unknown`; an unknown field on a known kind is
-preserved, so a document read and written back is unchanged; an experimental
-kind reads like a stable one and is marked experimental in its type.
 
 **Gaps are declared in one place.** `packages/schemas/fixtures/sdk/gaps.json`
 lists, per SDK, each case it doesn't run and why, as Go's `notApplicable` does
@@ -545,16 +650,16 @@ removed.
 **Tiers.** The families group into tiers an SDK passes whole: **core**
 (`protocol`, `round-trip`, `contract`, `failures`, `files`, `canonical`),
 **paths and processes**, **generated values**, **tokens**, **decomposition**
-(`composition`, `preservation`, `facts`) and **redaction** (`redaction`).
-Redaction is required, not optional: once #1179's `Redaction` utility ships in
-an SDK, as its migration orders them (Rust, then TypeScript, Go and Python),
-that SDK declares the tier and must pass it, and every new SDK passes it from
-its first release; until then the tier is a declared gap. An SDK declares the
-tiers it implements in `.sdks/<language>.yaml`, and the runner runs those tiers'
-families whole, with core always required; a tier it doesn't declare is a gap in
-the concept table, not a list of failing cases. An SDK ships when it passes
-core. A built-in's library may live in an SDK only once that SDK passes
-decomposition, and paths and processes if the library runs tools.
+(`composition`, `preservation`) and **redaction** (`redaction`). Redaction is
+required, not optional: once #1179's `Redaction` utility ships in an SDK, as its
+migration orders them (Rust, then TypeScript, Go and Python), that SDK declares
+the tier and must pass it, and every new SDK passes it from its first release;
+until then the tier is a declared gap. An SDK declares the tiers it implements
+in `.sdks/<language>.yaml`, and the runner runs those tiers' families whole,
+with core always required; a tier it doesn't declare is a gap in the concept
+table, not a list of failing cases. An SDK ships when it passes core. A
+built-in's library may live in an SDK only once that SDK passes decomposition,
+and paths and processes if the library runs tools.
 
 **Messages are shared.** The Rust SDK's protocol errors move to the shared
 messages too, so it runs the `protocol` family whole. An SDK's own errors beyond
@@ -565,11 +670,14 @@ the contract are its own.
 ### Versions
 
 Every SDK package has the CLI's release version, in lockstep, as the TypeScript
-SDK, the Go module and the crates do now. `tools version` writes it into every
-manifest (`Directory.Build.props`, `pyproject.toml`, the gemspec, `mix.exs`,
-`composer.json`, `pom.xml`), and the versions gate checks that they agree.
-Ecosystems spell prereleases differently, so the gate compares normalized
-versions:
+SDK, the Go module and the crates do now. Extensions don't: each extension,
+bundled or published, has its own semantic version and declares the protocol
+versions it speaks, and each extraction records the extension and the version
+that made it. `tools version` leaves extensions' manifests alone.
+`tools version` writes it into every manifest (`Directory.Build.props`,
+`pyproject.toml`, the gemspec, `mix.exs`, `composer.json`, `pom.xml`), and the
+versions gate checks that they agree. Ecosystems spell prereleases differently,
+so the gate compares normalized versions:
 
 | Ecosystem                                     | `0.7.0-rc.4` is written | Note                                                 |
 | --------------------------------------------- | ----------------------- | ---------------------------------------------------- |
@@ -640,190 +748,60 @@ follow:
 
 ## The decomposition rule and its gate
 
-### The facts seam
-
-[#1185](https://github.com/githubnext/projections/pull/1185) explains why
-`efcore-schema`'s conventions are Rust passes rather than hooks in the C#
-helper: hooks would be the plugins the decomposition design rejects, and they'd
-have to compile against the application's EF Core, which the prebuilt,
-reflection-only helper exists to avoid. The answer isn't to move the passes into
-the helper's process. It's to keep the process boundary and move the passes to
-the other side of it in C#:
-
-```text
- 1. read     the gatherer: the C#, Java or Python helper, the TypeScript compiler,
-             or our own parser (usually Rust)
-                 │
-                 ▼  2. facts: a flat JSON array of tagged objects, a schema per kind
-             the engine applies conventions over facts (tiers 1 and 2)
-                 │
-                 ▼
- 3. build    the library, in the built-in's build language: facts reader, passes,
-             Defaults(), Main; a team's passes compose here (tier 3)
-                 │
-                 ▼  items
-             the engine applies conventions over items (tiers 1 and 2)
-                 │
-                 ▼
-             the extraction
-```
-
-- The **gatherer**, the read layer, collects structural facts and adds no items.
-  For .NET it stays the prebuilt helper: first-party code only, loading the
-  application in its own process.
-- The **facts** are one flat array of objects, each tagged with its kind (see
-  [the shape of facts](#the-shape-of-facts)), and they change kind by kind (see
-  [how facts change](#how-facts-change)). A missing fact is a fact to add, never
-  a hook.
-- The **library**, the build layer, reads the facts and runs passes over them.
-  It never loads the application, so an extension compiles against the SDK and
-  the library alone, never against the application's EF Core or Roslyn.
-
-Which language each layer is in is
-[where each layer lives](#where-each-layer-lives)'s rule. The facts document is
-the seam in every built-in, whatever its languages: the runner runs the read,
-under the built-in's trust and scope, the engine applies conventions over facts,
-and the runner passes the facts to the build in its request. The build never
-starts the reader itself, so the engine always stands between them, which
-conventions over facts need to reach every pass, and a team's hooks and passes
-read the same kinds. That holds when read and build share a language and when
-they don't (Prisma 5 to 7 reading in Rust and building in TypeScript, say). A
-team's extension asks for a built-in's facts the same way, as **upstream
-facts**: its definition names the built-in under `extractor.upstream` as it does
-today, asks for its facts rather than its extraction, naming the kinds it needs,
-and the runner runs the built-in's read and the engine's conventions over facts,
-and passes those facts in. A custom extractor in another SDK can do the same.
-Every kind has a schema, but a kind becomes stable only on demand, when
-something outside its built-in relies on it (a team's hooks or passes, or
-another SDK's custom extractor), since each stable kind is a contract to keep.
-This extends [upstream extractions](../extractor-composition.md) and keeps
-[the invariant](../../../CONTRIBUTING.md#invariants): the facts are of the
-commit being projected. Porting a large Rust parser into every language is
-rejected; see [alternatives](#alternatives-considered).
-
-### The shape of facts
-
-What counts as a fact is open-ended, and it will change far more than the other
-contracts: each helper keeps learning things about its ecosystem that a library
-or a team wants to read. So facts aren't a document per library with a fixed
-structure. They are one flat array of objects, in an envelope that names the
-gatherer:
-
-```json
-{
-  "factsVersion": 0,
-  "gatherer": {"name": "dotnet-helper", "version": "0.8.0"},
-  "facts": [
-    {"kind": "efcore.entity", "id": "entity:Billing.Customer", "clrType": "Billing.Customer", "table": "customers"},
-    {"kind": "efcore.entity", "id": "entity:Billing.Invoice", "clrType": "Billing.Invoice", "table": "invoices"},
-    {"kind": "efcore.property", "id": "property:Billing.Invoice.Total", "entity": "entity:Billing.Invoice", "name": "Total", "columnType": "numeric(18,2)"},
-    {"kind": "efcore.relationship", "id": "relationship:Invoice.Customer", "from": "entity:Billing.Invoice", "to": "entity:Billing.Customer", "foreignKey": ["CustomerId"]},
-    {"kind": "source.location", "of": "entity:Billing.Invoice", "path": "src/Billing/Invoice.cs", "line": 12}
-  ]
-}
-```
-
-- Every fact has a **`kind`**, its discriminator, and, when another fact can
-  refer to it, an **`id`**, unique in the document. Its other fields are the
-  kind's own.
-- Facts **refer to each other by ID, never by nesting**, as an extraction's
-  relationships refer to its entities. A property names its entity, and a
-  location names what it locates, so a new kind can say more about an existing
-  fact without changing that fact's kind.
-- The gatherer writes facts in a stable order (by kind, then ID, then each
-  fact's canonical JSON text, which orders facts without an ID), so the same
-  commit gives the same bytes.
-
-Each SDK's generated types are a **tagged union** over the kinds a library
-reads, discriminated on `kind`, with an **`Unknown` variant** that keeps the raw
-object: a `Fact` record hierarchy with
-`UnknownFact(string Kind, JsonElement Raw)` in C#, an enum with `Unknown(Value)`
-in Rust, a union on `kind` in TypeScript. A pass matches the kinds it reads and
-looks facts up by kind or by ID (`collection.Facts.OfKind<EfCoreEntity>()`,
-`collection.Facts.ById(id)`), the same way in every library.
-
-### How facts change
-
-Facts change kind by kind, so a new or changed fact never breaks the readers of
-any other:
-
-1. **Kinds are namespaced by library**: `efcore.`, `di.`, `routes.`. A few
-   shared kinds mean the same in every library, such as `source.location`.
-2. **Within a kind, only additive changes**: a new optional field. Renaming,
-   retyping or removing a field, or adding a required one, is a breaking change.
-3. **A breaking change mints a new kind**: `efcore.entity.v2`, or a new name
-   when the meaning changed. The gatherer may emit both kinds through a
-   deprecation window, and drops the old one in a release whose changelog says
-   so.
-4. **Readers are open-world.** A library ignores kinds and fields it doesn't
-   know, and passing facts through loses nothing: an unknown kind stays
-   `Unknown` with its raw object, and a known kind keeps its unknown fields
-   (`[JsonExtensionData]` in C#, a flattened map in Rust). So a newer gatherer
-   works with an older library, and an older extension with a newer built-in.
-5. **A kind can be experimental.** A kind whose schema says
-   `"stability": "experimental"` makes no promise: it may change or disappear in
-   any release, so a new fact can be iterated freely and stabilized later, when
-   rules 2 and 3 start to apply. Its generated type says so (`[Experimental]` in
-   C#, a documentation comment elsewhere), so an extension that reads it knows.
-6. **A compatibility gate holds stable kinds to this.** Each stable kind's
-   schema is published with a snapshot per release, as
-   [the other schemas](../../contracts.md#versioning-and-publishing) are. A CI
-   check beside the versions gate compares each one with the last release's
-   snapshot and fails on anything that isn't additive: a field removed, renamed
-   or retyped, a new required field, a tightened constraint, or a stable kind
-   dropped without a deprecation.
-7. **Only the envelope has a document version.** `factsVersion` covers the array
-   and the gatherer's name and version, and should almost never change. Adding,
-   changing or retiring a kind never changes it.
-
 ### A C# extension
 
 An invented example. Larkspur's services are registered in modules, each class
 marked `[LarkspurModule("billing")]`; a review should show which module a
-changed registration belongs to. This is a sketch of the API phase 1 proposes:
+changed registration belongs to. The team writes a local extension that calls
+`dotnet-di`'s steps, as its default does, and adds a step of its own between
+them. This is a sketch of the API phase 1 proposes:
 
 ```csharp
 using GitHubNext.Projections.Extractors.DotnetServices;
 
-return DotnetServices.Main(
-    DotnetServices.Defaults().After(DotnetServices.PassDependencies, LarkspurModules()));
-
-static Pass LarkspurModules() => new("larkspur-modules", collection =>
+return DotnetServices.Main(async request =>
 {
-    foreach (var registration in collection.Registered)
-    {
-        var type = collection.Facts.Type(registration.Implementation);
-        if (type?.Attribute("Larkspur.Composition.LarkspurModuleAttribute") is not { } module) continue;
-        var name = module.Argument(0);
-        var id = collection.Graph.Draw(new Node($"module:{name}", "module", name));
-        collection.Graph.Connect("contains", id, registration.Id);
-    }
+    var model = await DotnetServices.ReadModel(request);
+    var registrations = DotnetServices.Registrations(model);
+    var graph = DotnetServices.Dependencies(registrations);
+    AddLarkspurModules(model, registrations, graph);
+    return DotnetServices.ToItems(graph);
 });
+
+static void AddLarkspurModules(ServiceModel model, Registrations registrations, ServiceGraph graph)
+{
+    foreach (var registration in registrations)
+    {
+        if (model.Type(registration.Implementation)?.Attribute("Larkspur.Composition.LarkspurModuleAttribute") is not { } module) continue;
+        var name = module.Argument(0);
+        var id = graph.Add(new Node($"module:{name}", "module", name));
+        graph.Connect("contains", id, registration.Id);
+    }
+}
 ```
+
+`ReadModel` builds the project and runs the prebuilt helper (shipped inside the
+package) in its own process, and reads its JSON into the typed `ServiceModel`;
+the helper and its JSON are the package's own. The team's project references
+`GitHubNext.Projections.Extractors.DotnetServices` at a version its lock file
+pins.
 
 A prepare step in the repository's environment file builds it
 (`{"id": "larkspur-projections", "run": ["dotnet", "build", "-c", "Release", "tools/Larkspur.Projections"], "key": ["tools/Larkspur.Projections/**"]}`),
 since extractors run without the network and the protocol's stdout must hold
 only the extraction: `dotnet run` would build first, and MSBuild's output could
 reach stdout before the SDK's entry point controls it. The definition then runs
-the built assembly directly, with the repository's own .NET, and asks for
-`dotnet-di`'s facts as upstream facts:
+the built assembly directly, with the repository's own .NET:
 
 ```json
 {
   "id": "services",
   "extractor": {
     "command": ["dotnet", "tools/Larkspur.Projections/bin/Release/net10.0/Larkspur.Projections.dll"],
-    "sources": ["tools/Larkspur.Projections"],
-    "upstream": {
-      "services": {
-        "extractor": "dotnet-di",
-        "inputs": {"project": "src/Billing.Api/Billing.Api.csproj"},
-        "facts": ["di.registration", "di.type"]
-      }
-    }
+    "sources": ["tools/Larkspur.Projections"]
   },
   "renderer": "dependency-injection",
+  "inputs": {"project": "src/Billing.Api/Billing.Api.csproj"},
   "execution": {
     "environment": ["HOME", "DOTNET_ROOT", "NUGET_PACKAGES"],
     "prepare": ["larkspur-projections"]
@@ -831,30 +809,24 @@ the built assembly directly, with the repository's own .NET, and asks for
 }
 ```
 
-`DotnetServices.Main` reads the facts from the request, runs the passes and
-writes the extraction with the SDK's entry point. It never builds the project or
-starts the helper: the runner runs `dotnet-di`'s read layer first, as it does
-for the built-in itself. That layer is `dotnet-support`, in Rust as today: it
-builds the project, runs the prebuilt helper in its own process and reports
-their failures. The engine then applies conventions over facts, so the team's
-pass sees them.
-
 ### Changes to the design doc
 
 [Decomposable built-ins](../decomposable-built-ins.md) changes in five places:
 
+- **Built-ins become extensions**, bundled or in their ecosystem's packages, and
+  the rule applies inside each: its library is the steps it exports, and its
+  default is a short function a team can copy and change between any two steps
+  ([a library of steps](#an-extension-is-a-library-of-steps)).
 - **The library** may be a package of any SDK registered in `.sdks/` that passes
   the decomposition tier, not only a Go package, a Rust crate or an SDK export.
-- **The built-in's entry** may be a thin Rust crate (descriptor, relevance
-  hints, starting the read and the build) plus a program in the build language,
-  as Go built-ins already are (`go-support` and `sdk-go/cmd/<id>`). The runtime
-  crate is declared under `runtime`, as now.
-- **Where each layer lives**: [the layer rule](#where-each-layer-lives).
-- **Replaced builds**: when a built-in's build moves to its ecosystem's SDK, the
-  Rust passes it replaces are removed in the same release (see below).
-- **Shared conventions**: `inputs.conventions` and CEL hooks are the engine's,
-  not sugar over a library's pass. A built-in's own inputs, such as
-  `go-request-flows`' `flagChecks`, stay sugar over its passes.
+- **The entry**: a bundled extension's entry is a Rust crate, as now; a
+  published extension's entry is its package's program, which calls its default
+  composition, within the same 300 lines.
+- **Moved libraries**: when an integration moves out, the Rust library it
+  replaces is removed in the same release (see below).
+- **Inputs** become the options schema an extension declares, which core
+  validates, and stay sugar over its steps. CEL rules over an extraction are
+  core's, not a step of any extension.
 
 ### The SDK registry
 
@@ -894,40 +866,32 @@ checks the references MSBuild evaluates for each entry project
 the same allowed list, and the gate checks that this test exists. Each later
 language's job does the same with its build tool's evaluated dependencies.
 
-### Libraries already shipped in Rust
+### Built-ins that move out
 
-Under [the layer rule](#where-each-layer-lives), every built-in with a code
-audience builds in its ecosystem's language, and most of them build in Rust
-today. Two kinds of Rust library move:
+Under [integrations as extensions](#integrations-as-extensions), every
+integration for a code ecosystem moves out to an extension in its ecosystem's
+language, one at a time. The Rust libraries they leave behind include three that
+shipped stable in 0.7.0 over a helper (`dotnet-services`, `spring-beans` and
+`python-api`) and the Rust readers of source (`jpa`, `prisma`, `go-orm`,
+`django`, `django-models`, `rails-routing`, `active-record`, `phoenix-routing`,
+`ecto`, `laravel-routing`, `laravel-database`, `php-api`, `swift-api` and
+`aspire`). `efcore`
+([#1185](https://github.com/githubnext/projections/pull/1185)) would join them
+if it shipped first.
 
-- **Whole libraries**, whose facts already come from a helper: `dotnet-services`
-  (`dotnet-di`'s library, facts from the C# helper), `spring-beans`
-  (`spring-di`'s, facts from the Java helper), `python-api`
-  (`python-public-api`'s, facts from the Python helper) and `django-models`
-  (`django-schema`'s, facts from the Python helper that imports the models).
-  `efcore` ([#1185](https://github.com/githubnext/projections/pull/1185)) would
-  join them if it shipped first.
-- **Passes over a Rust reader**: `jpa` (Java), `prisma` (TypeScript), `go-orm`
-  (Go), `django` (Python), `rails-routing` and `active-record` (Ruby),
-  `phoenix-routing` and `ecto` (Elixir), `laravel-routing`, `laravel-database`
-  and `php-api` (PHP) and `swift-api` (Swift). Each keeps its parser, which
-  becomes the built-in's read layer and writes its facts; its passes, default
-  composition and `main` move to the build language.
-
-**Each Rust build stays only until its native replacement ships, and is removed
-in that same release.** There is no long-term support and no parallel
-maintenance:
+**Each stays only until its extension ships, and is removed in that same
+release.** There is no long-term support and no parallel maintenance:
 
 - Most first ship stable in 0.7.0, so there are no real dependents yet.
 - Projections is at 0.x, where a release may change an extension's API.
-- Keeping both would double the maintenance of every fact and pass, and split
-  where teams look for the library.
+- Keeping both would double the maintenance of every step, and split where teams
+  look for the library.
 
 Until then:
 
-- Each is **provisional**: its README and crate documentation say its passes may
-  move to its ecosystem's SDK, so a team that builds on it knows its pass will
-  be ported.
+- Each is **provisional**: its README and crate documentation say it will move
+  to an extension in its ecosystem, so a team that builds on it knows its code
+  will be ported.
 - `efcore-schema`'s Rust library (#1185) and `dotnet-public-api`'s decomposition
   are **held**, so neither ships a Rust library that phase 1 would remove.
 - New built-ins for .NET, Java, Ruby and Elixir that need code conventions start
@@ -936,27 +900,29 @@ Until then:
   guidance says.
 
 The release that removes one says so as a behavior change, with a migration
-note: the native package that replaces it, its pass and composition names beside
-the Rust ones, and its README's Extending example ported, giving the same
-extraction. The built-in's own extraction doesn't change.
+note: the package that replaces it, its step names beside the Rust ones, and its
+README's Extending example ported, giving the same extraction. A definition that
+names a built-in that moved out fails with a report that names the package to
+add. The extension's own extraction doesn't change.
 
-**Configuration-format and lockfile libraries keep both layers in Rust**:
-`kubernetes`, `terraform-*`, `github-actions`, `openapi`, `arm`, `tetragon`,
-`graphql`, `sql-ddl`, `aspire`, the `*-dependencies` libraries and the
-repository built-ins' libraries. That is their home under this proposal, not a
-stopgap, and a team's passes over them are Rust.
+How a moved extension reads its source is its choice: the ecosystem's own tools
+where they exist, or a port of today's Rust reader. The Ruby, Elixir and JPA
+readers are thousands of lines each, so those moves wait for demand.
 
-After phase 1, `dotnet-di`'s registry entry names only the C# library:
+**Bundled extensions keep their Rust libraries**: `kubernetes`, `terraform-*`,
+`github-actions`, `openapi`, `arm`, `tetragon`, `graphql`, `sql-ddl`,
+`rust-api`, the `*-dependencies` libraries and the repository built-ins'. That
+is their home under this proposal, not a stopgap, and a team's tier 3 over one
+of them is a local Rust extension.
+
+After phase 1, `dotnet-di` is a C# extension, with no Rust crate:
 
 ```yaml
 decomposed:
   extractors/dotnet-di:
     library: [packages/extractors/sdk-dotnet/Projections.Extractors.DotnetServices]
-    entry:
-      - packages/extractors/dotnet-di/src/lib.rs
-      - packages/extractors/sdk-dotnet/cmd/DotnetDi/Program.cs
-    runtime: [packages/extractors/dotnet-support]
-    composition: DotnetServices.Defaults
+    entry: [packages/extractors/sdk-dotnet/cmd/DotnetDi/Program.cs]
+    composition: DotnetServices.Extract
     conformance: packages/extractors/sdk-dotnet/test/DotnetServices.Tests/ExtendTests.cs
 pending: []
 ```
@@ -966,65 +932,64 @@ pending: []
 Most conventions a team adds to a built-in don't need code: a custom kind that
 behaves like a known one, a field path that holds a reference, an annotation
 that names an owner, a macro that is an alias for a scope. Writing each of them
-as a pass in a library makes every team that has one write code, in that
-library's language, and run it with `--trust`. So conventions come in three
-tiers, and a team uses the lowest one that can say what it means:
+as a step makes every team that has one write code, in the extension's language,
+and run it with `--trust`. So conventions come in three tiers, and a team uses
+the lowest one that can say what it means:
 
-1. **Declarative conventions**, in the definition's `inputs.conventions`: no
-   code and no `--trust`. A built-in's conventions have a published JSON Schema,
-   so an editor completes and checks them, and a definition with an unknown
-   convention fails to load, naming it. Several built-ins already have inputs of
-   this kind (see [every built-in by tier](#every-built-in-by-tier)).
-2. **CEL hooks**, for what a table can't express: a computed name, a condition,
-   a value from an argument or from two fields. CEL is already Projections'
-   expression language for [comparators](../../contracts/comparisons.md) and
+1. **Options**, in the definition's `inputs`: no code and no `--trust`. Each
+   extension declares its options' JSON Schema, and core validates a definition
+   against it, so an editor completes and checks them, and a definition with an
+   unknown option fails to load, naming it. Several built-ins already have
+   options of this kind (see [every built-in by tier](#every-built-in-by-tier)).
+   Inside the extension, an option stays sugar over a step a team could write.
+2. **CEL rules over the extraction**, for what an option can't express: a
+   computed field, a condition, a value from two fields. CEL is already
+   Projections' expression language for
+   [comparators](../../contracts/comparisons.md) and
    [structural rules](../../contracts/structural-rules.md), run by the rules
    interpreter, type-checked when the file loads and bounded by a deterministic
    cost budget. Cluster operators already know it from Kubernetes'
-   ValidatingAdmissionPolicy and CRD validation rules, where it reads the
-   manifest as `object`, as it would here. A hook sees one fact or one item, and
-   the facts, which it queries by kind and ID the same way in every built-in
-   (`facts.ofKind('efcore.property')`, `facts.byId(id)`; an unknown field is
-   absent to `has()`, never an error). The engine runs it natively, on the same
-   interpreter and cost meter as comparators rather than in their WebAssembly
-   sandbox, and it needs no `--trust`: there are no I/O functions by
-   construction, so it can't read files, run tools or reach the network. A test
-   holds the native interpreter to `rules.wasm`'s results.
-   [#1256](https://github.com/githubnext/projections/pull/1256) landed that
-   native evaluator in the Rust SDK's `hooks` feature, linked into an extractor.
-   Under [the layer rule](#where-each-layer-lives) the engine calls it instead,
-   in a worker process of its own under the same memory ceiling and timeout as
-   an extractor's process. The cost meter can't charge every allocation before
-   it happens, so those limits stay the boundary: a hook that exhausts them
-   fails its extraction, never the engine.
-3. **A code library**, the deep fallback: a convention that joins across items,
-   reads another file in the repository, follows calls, or needs state. It is a
-   custom extractor, needs `--trust`, and is written in the built-in's build
-   language ([where each layer lives](#where-each-layer-lives)): the ecosystem's
-   SDK for a built-in with a code audience, and Rust for a format, a lockfile or
-   configuration (see [below](#built-ins-that-read-configuration)).
+   ValidatingAdmissionPolicy and CRD validation rules. A rule reads the items of
+   an extraction from any extension, and core evaluates it on the finished
+   extraction, so it works the same for every extension, whatever its language.
+   It needs no `--trust`: there are no I/O functions by construction, so it
+   can't read files, run tools or reach the network. A test holds the native
+   interpreter to `rules.wasm`'s results.
+   [#1256](https://github.com/githubnext/projections/pull/1256) landed the
+   interpreter for extractors' hooks, linked into an extractor; under this
+   proposal core evaluates rules instead, in a worker process of its own under
+   the same memory ceiling and timeout as an extractor's process. The cost meter
+   can't charge every allocation before it happens, so those limits stay the
+   boundary: a rule that exhausts them fails its extraction, never the CLI.
+3. **A local extension**, the deep fallback: a convention that joins across
+   items, reads another file in the repository, follows calls, needs state, or
+   needs facts the extraction doesn't hold. It is an extension in the repository
+   that composes a published extension's steps with its own
+   ([a library of steps](#an-extension-is-a-library-of-steps)). It needs
+   `--trust`, and is written in that extension's language.
 
-Tiers 1 and 2 are implemented once, in the engine, for every built-in: no SDK
-exports them as passes, so they need no SDK in the team's language and work the
-same whatever a built-in's read and build languages are. The engine applies
-conventions over facts before the first pass and conventions over items after
-the last ([the order](#where-each-layer-lives)). A team that outgrows one
-convention writes that one as a pass and keeps the rest, which the engine
-applies around its extension as it does around the built-in. Configuration is
-still never the only way in: whatever a convention does, a pass can do. The
-engine's tests hold each convention section to its documented meaning, on the
-fixtures of every built-in that reads it. Conventions and hooks are part of the
-definition, so its digest covers them. The engine evaluates them, so the
-Projections build that the cache key already names covers the interpreter.
+Tier 1 is each extension's and tier 2 is core's, so neither needs an SDK in the
+team's language. A team that outgrows one option writes that one as a step in
+its local extension and keeps the rest, since the extension's steps take the
+same options. Options and rules are part of the definition, so its digest covers
+them, and the Projections build that the cache key already names covers the
+interpreter.
 
-There is one `inputs.conventions` shape across built-ins: shared sections
-(`fields`, `groups`, `references`, `exclude`, `mark`) mean the same everywhere,
-and per-format sections (`workloads`, `naming`, `macros`) belong to the
-built-ins whose model has them. A convention vocabulary is shared where
-built-ins share a model. Tetragon's `WorkloadKind` and Kubernetes' workloads are
-the same convention (a kind and where its pod template is), so both built-ins
-read the same `workloads` schema; the database schema built-ins share `naming`,
-and the public API built-ins share `exclude` and `mark`.
+Some conventions an earlier revision called tier 2 are expressions evaluated
+while an extension reads (a naming strategy, a macro whose routes depend on its
+arguments), not rules over the finished extraction.
+[Every built-in by tier](#every-built-in-by-tier) names them. Whether an
+extension may declare an option that holds a CEL expression, evaluated with
+core's interpreter, or must leave them to tier 3, is an
+[open question](#open-questions).
+
+Options can share a vocabulary where extensions share a model. Tetragon's
+`WorkloadKind` and Kubernetes' workloads are the same convention (a kind and
+where its pod template is), so both extensions declare the same `workloads`
+schema, published as a fragment an extension's options schema can reference; the
+database schema extensions share `naming`, and the public API extensions share
+`exclude` and `mark`. A shared fragment is an agreement between extensions, not
+something core interprets.
 
 ## Built-ins that read configuration
 
@@ -1037,12 +1002,14 @@ library in the Rust crate `projections-extractor-kubernetes`),
 [#1200](https://github.com/githubnext/projections/pull/1200), open),
 `tetragon-policies` (its library `tetragon` in
 [#1201](https://github.com/githubnext/projections/pull/1201), open) and
-`aspire-app-model`. Under [the layer rule](#where-each-layer-lives) they read
-and build in Rust: their users write configuration rather than code in an
-ecosystem language, and their conventions are tiers 1 and 2, so a team's rare
-tier 3 pass is Rust, composed with the same library the built-in is. Aspire's
-AppHosts are C#, but its model is configuration in kind, so it builds in Rust
-too; it would move whole to C# only if its users came to need tier 3 regularly.
+`aspire-app-model`. Under
+[integrations as extensions](#integrations-as-extensions) they are bundled
+extensions in Rust: their formats belong to no programming language, so there's
+no ecosystem language to write them in, and bundling keeps them working with no
+setup. Their conventions are tiers 1 and 2, so a team's rare tier 3 is a local
+Rust extension that composes the bundled extension's steps. `aspire-app-model`
+is the exception: AppHosts are C#, so it moves out to a C# extension, by demand,
+and stays bundled until then.
 
 ### What their conventions look like
 
@@ -1071,7 +1038,8 @@ Invented examples for `kubernetes-resources`.
 **Tier 1.** The platform runs Argo Rollouts, so a `Rollout` is a workload whose
 pod template is `spec.template`, like a Deployment's. A `VaultSecret` creates
 the Secret its `spec.target` names. The `larkspur.dev/team` annotation is each
-resource's owner, and `app.kubernetes.io/part-of` groups resources:
+resource's owner, and `app.kubernetes.io/part-of` groups resources. These are
+options the Kubernetes extension declares:
 
 ```json
 {
@@ -1087,17 +1055,17 @@ resource's owner, and `app.kubernetes.io/part-of` groups resources:
 }
 ```
 
-**Tier 2.** A `Rollout` can also run another workload's pods through
-`spec.workloadRef` instead of a template of its own. Which object it refers to
-depends on the manifest, so the reference is a CEL expression that returns the
-target's ID, or null for none:
+**Tier 2.** On older manifests the owner is a `team` label instead of the
+annotation. Which one applies depends on the manifest, so it's a CEL rule over
+the extraction, which core evaluates after the Kubernetes extension returns. A
+sketch:
 
 ```json
 {
-  "references": [
+  "rules": [
     {
-      "kind": "Rollout",
-      "to": "has(object.spec.workloadRef) ? objectId('apps', object.spec.workloadRef.kind, namespace, object.spec.workloadRef.name) : null"
+      "field": "owner",
+      "value": "'metadata.annotations[larkspur.dev/team]' in item.data ? item.data['metadata.annotations[larkspur.dev/team]'] : item.data['metadata.labels.team']"
     }
   ]
 }
@@ -1106,8 +1074,9 @@ target's ID, or null for none:
 **Tier 3.** Larkspur's service catalog, `catalog/services.yaml`, maps each
 service to its on-call rotation. A review should show the rotation that owns a
 changed Deployment. That joins manifests with a file that isn't a manifest, so
-it's a Rust pass composed with the Kubernetes library. A sketch on the library's
-current API, with `Catalog` and its `parse` the team's own:
+it's a local Rust extension over the Kubernetes library. A sketch on the
+library's current API, whose steps are named passes, with `Catalog` and its
+`parse` the team's own:
 
 ```rust
 use projections_extractor_kubernetes::{PASS_ACCESS, Pass, collect, defaults};
@@ -1134,9 +1103,7 @@ fn main() -> std::process::ExitCode {
 ```
 
 It reads the catalog through the request's context, so each side of a comparison
-reads its own revision's catalog. Once the Kubernetes built-in reads at the
-seam, `collect` takes the manifests' facts from the request instead of reading
-them.
+reads its own revision's catalog.
 
 ### What would move, built-in by built-in
 
@@ -1163,9 +1130,11 @@ rather than a convention per built-in.
 extraction. For configuration that's enough to relabel, group and add data the
 built-in already copied, but not to make a `Rollout` a workload: the built-in
 never looked inside it, so its references to ConfigMaps and Secrets were never
-added and aren't in the output. Tiers 1 and 2 do that without code, so option B
-matters less for configuration than for languages, which is part of why it is
-held.
+added and aren't in the output. Tier 2 is core's own transform over a finished
+extraction, in CEL and without code, and option B would be the same in any
+language, with code. Tier 1 does what neither can, inside the extension, so
+option B matters less for configuration than for languages, which is part of why
+it is held.
 
 ## Every built-in by tier
 
@@ -1175,6 +1144,14 @@ still `pending` or in an open pull request, from its model. "Existing" names the
 inputs that are tier 1 conventions today: inputs that change what is built, not
 only which files or packages are read. "Tier 3" names what only code can say,
 and in which language.
+
+A few tier 2 entries below are expressions that run while the extension reads,
+not rules over the finished extraction: `jpa-schema`'s naming strategy,
+`rails-schema`'s and `ecto-schema`'s statements whose effect depends on their
+arguments, `django-migrations`' custom operations, `python-public-api`'s
+decorators that depend on their arguments, and the route built-ins' macros whose
+routes depend on their arguments. Whether they stay tier 2, as options holding a
+CEL expression, or become tier 3 is an [open question](#open-questions).
 
 ### Dependencies
 
@@ -1219,17 +1196,17 @@ source), how they group and who owns them.
 
 From [built-ins that read configuration](#built-ins-that-read-configuration).
 
-| Built-in                             | Tiers          | Existing            | Tier 3 (Rust)                                     |
-| ------------------------------------ | -------------- | ------------------- | ------------------------------------------------- |
-| `kubernetes-resources` (#1157, open) | 1, 2; rarely 3 | none                | joins across objects or with other files          |
-| `tetragon-policies`                  | 1, 2           | none                | rarely                                            |
-| `azure-what-if`                      | 1, 2           | none                | rarely                                            |
-| `terraform-infrastructure`           | 1, 2           | none                | rarely                                            |
-| `terraform-modules`                  | 1, 2           | none                | rarely                                            |
-| `openapi-spec`                       | 1, 2           | `extensions`        | rarely                                            |
-| `github-actions-jobs`                | 1, 2           | none                | rarely                                            |
-| `github-agentic-workflows`           | 1              | `groups`, `classes` | none seen                                         |
-| `aspire-app-model`                   | 1; rarely 3    | none                | an integration whose resources depend on its code |
+| Built-in                             | Tiers          | Existing            | Tier 3 (Rust)                                                           |
+| ------------------------------------ | -------------- | ------------------- | ----------------------------------------------------------------------- |
+| `kubernetes-resources` (#1157, open) | 1, 2; rarely 3 | none                | joins across objects or with other files                                |
+| `tetragon-policies`                  | 1, 2           | none                | rarely                                                                  |
+| `azure-what-if`                      | 1, 2           | none                | rarely                                                                  |
+| `terraform-infrastructure`           | 1, 2           | none                | rarely                                                                  |
+| `terraform-modules`                  | 1, 2           | none                | rarely                                                                  |
+| `openapi-spec`                       | 1, 2           | `extensions`        | rarely                                                                  |
+| `github-actions-jobs`                | 1, 2           | none                | rarely                                                                  |
+| `github-agentic-workflows`           | 1              | `groups`, `classes` | none seen                                                               |
+| `aspire-app-model`                   | 1; rarely 3    | none                | an integration whose resources depend on its code; C# once it moves out |
 
 ### Database schemas
 
@@ -1311,18 +1288,17 @@ database section says.
 What that means for the SDKs:
 
 - **Tiers 1 and 2 reach the most teams for the least work**, and need no new
-  SDK, since the engine applies them to every built-in. They can ship alongside
-  phase 1, built-in by built-in.
+  SDK: options are each extension's, and rules are core's. They can ship
+  alongside phase 1, built-in by built-in.
 - Tier 3's languages, excluding Go and TypeScript, whose SDKs exist: **C#**
   (`dotnet-di`), **Java** (`spring-di`), **Ruby** (`rails-routes`), **Elixir**
   (`phoenix-routes`), then **PHP** (`laravel-routes`) and, rarely, **Python**
   (`django-migrations`). So the order after .NET is Java, then Ruby and Elixir,
   then PHP and Python. Python moves later than the first ordering had it.
-- When an ecosystem's SDK arrives, its other code-audience built-ins (schemas
-  and public APIs) move their builds to it in the same release, even where their
-  conventions are only tiers 1 and 2
-  ([where each layer lives](#where-each-layer-lives)). Configuration's rare tier
-  3 is Rust, so it needs no SDK.
+- When an ecosystem's SDK arrives, its integrations move out to it one at a
+  time, schemas and public APIs included, even where their conventions are only
+  tiers 1 and 2: an extension is written in its ecosystem's language.
+  Configuration's rare tier 3 is a local Rust extension, so it needs no SDK.
 
 ## Option B: post-processing in any language
 
@@ -1412,12 +1388,14 @@ Deliverables:
   for Rust, Go, TypeScript and Python, and `tools test sdk-conformance` in CI.
   `drift_test.go` is replaced by the `round-trip` and `contract` families;
   `conformance_test.go`'s cases move into the `protocol` family.
-- Shared pass primitives: `projections_extractor_sdk::passes` (a generic
-  `Passes<State>`) adopted by the 17 Rust libraries, and a Go `extractor/passes`
-  package adopted by `requestflows` and `publicapi`. Both reject duplicate
-  names, the tightening the pass contract proposes; a missing name keeps failing
-  when it runs, as their users' code expects. A shared preservation harness in
-  the Rust SDK's `testing` feature and in Go.
+- Shared pass primitives, the convenience for libraries whose steps share one
+  state ([a library of steps](#an-extension-is-a-library-of-steps)):
+  `projections_extractor_sdk::passes` (a generic `Passes<State>`) adopted by the
+  17 Rust libraries, and a Go `extractor/passes` package adopted by
+  `requestflows` and `publicapi`. Both reject duplicate names, the tightening
+  the pass contract proposes; a missing name keeps failing when it runs, as
+  their users' code expects. A shared preservation harness in the Rust SDK's
+  `testing` feature and in Go.
 - The gate's language adapters (Go, Rust, TypeScript), with the same output, and
   `.sdks/` with four files: Rust, Go, TypeScript, and Python, whose entry names
   the runner's module (`packages/cli/python/projections`), its driver and its
@@ -1438,9 +1416,28 @@ Checks:
 - `extractor-sdks.test.mjs` passes against the generated table.
 - `check-built-ins.test.mjs` passes unchanged.
 
+### Every built-in through the protocol
+
+The first step of the migration, beside phase 0. Deliverables:
+
+- Every built-in runs through the extension protocol in process: the CLI hands
+  it the request a published extension would get and reads back an extraction,
+  with nothing else passing between them.
+- Each built-in has a version of its own, starting at the CLI's, recorded in
+  each extraction it returns.
+- Each built-in declares its options' JSON Schema, and core validates a
+  definition against it when it loads.
+- The extractor contract documents the protocol's version, the extraction
+  format's, and the rule that an extension's major version, not core's, moves
+  when its ecosystem breaks.
+
+Checks: every built-in's extractions are unchanged on its fixtures, apart from
+the version they record; a definition with an unknown or ill-typed option fails
+to load, naming it.
+
 ### Phase 1: the .NET SDK and its libraries
 
-Deliverables:
+The first integrations to move out. Deliverables:
 
 - `packages/extractors/sdk-dotnet/`: `GitHubNext.Projections.Extractor` (core,
   paths and processes, generated values, tokens, decomposition) and
@@ -1450,30 +1447,24 @@ Deliverables:
 - `tools` support: a .NET unit in the package map, `tools test`,
   `tools check --only dotnet` (`dotnet format --verify-no-changes`, warnings as
   errors), a CI job with the pinned SDK restoring through the proxy.
-- The facts envelope (`factsVersion` 0), the tagged-union emitter in
-  `tools/sdkgen`, and a schema per kind for `dotnet-services`, `efcore` and the
-  public API (`di.`, `efcore.` and `api.` kinds, plus the shared
-  `source.location`), generated into the helper's writer and the C# libraries.
-  Kinds the libraries' `Defaults` or their `## Extending` examples read are
-  stable when phase 1 ships; others may start experimental. The facts
-  compatibility gate runs in CI from the first stable kind.
-- The C# libraries: `GitHubNext.Projections.Extractors.DotnetServices`,
-  `.EfCore` and `.PublicApi`, each with typed facts, named passes, `Defaults`,
-  `Main` (reading the facts from the request, running the passes and writing the
-  extraction or a failure report), an `## Extending` README section and an xUnit
-  conformance test.
-- The read layer stays `dotnet-support`, in Rust: it builds the project, runs
-  the prebuilt helper in its own process and reports their failures. The runner
-  runs it, the engine applies conventions over facts, and the runner passes the
-  facts to the C# build, for the built-ins and for extensions that ask for their
-  facts as upstream facts.
-- The built-ins switch: each entry is its Rust crate (descriptor and read layer)
-  plus a C# `Program.cs` composing `Defaults` (the build), shipped prebuilt with
-  the CLI beside the helper. `dotnet-public-api` leaves `pending`.
-- The three built-ins require a .NET 10 runtime from this release, where the
-  helper alone needed .NET SDK 8.0.100 or newer. Their READMEs and the changelog
-  say so, and on a machine without it they fail with a report that names the
-  requirement.
+- The C# extensions: `GitHubNext.Projections.Extractors.DotnetServices`,
+  `.EfCore` and `.PublicApi`, each with its own version, public steps and the
+  types they pass (`ReadModel`, which builds the project, runs the prebuilt
+  helper in its own process and reports their failures, ported from
+  `dotnet-support`'s `toolchain.rs`, `failure.rs` and `output.rs`, and the steps
+  that turn its model into items), a short default `Extract` and `Main`, its
+  options schema, an `## Extending` README section and an xUnit conformance
+  test.
+- The helper's JSON: the [facts](../../contracts/facts.md) document
+  [#1289](https://github.com/githubnext/projections/pull/1289) specified, kept
+  as the extensions' private format. It moves out of the published schemas into
+  the .NET SDK, and needs no compatibility gate.
+- The three built-ins move out: the CLI no longer ships them or the helper, and
+  a definition names the extension, whose package the team references. They
+  require a .NET 10 runtime from this release, where the helper alone needed
+  .NET SDK 8.0.100 or newer. Their READMEs and the changelog say so, and on a
+  machine without it they fail with a report that names the requirement.
+  `dotnet-public-api` leaves `pending`.
 - `dotnet-services` removed in the same release, with its migration note and its
   Extending example ported to C#. `efcore-schema` and `dotnet-public-api` become
   composable for the first time, in C#.
@@ -1488,10 +1479,11 @@ Checks:
 
 - The .NET SDK passes every tier of the suite.
 - The opt-in native .NET suite gives byte-identical extractions for every
-  fixture of the three built-ins, before and after.
+  fixture of the three built-ins, before and after, apart from the version they
+  record.
 - The ported Extending example gives the extraction the Rust one gave.
-- The size the CLI ships grows only by the prebuilt entries, measured and
-  reported against the helper's 110 KB.
+- A comparison across a commit that upgrades an extension extracts each side
+  with its own pinned version.
 - An example extension in `examples/extractors/` builds from the release's
   `.nupkg` with no network.
 
@@ -1499,205 +1491,192 @@ Checks:
 
 Tiers 1 and 2 need no SDK, and
 [37 of 46 built-ins](#what-it-says-about-the-order) need nothing more, so they
-ship alongside the .NET phase, in the engine, a built-in at a time:
+ship alongside the .NET phase:
 
-- the engine applying conventions over facts where they cross the seam and
-  conventions over items after the last pass, with an `extractor` CEL
-  environment per built-in (`object`, `namespace` and helpers such as `objectId`
-  for Kubernetes). A built-in gains conventions over facts once its read writes
-  the facts document at the seam; conventions over items need only its
-  extraction;
-- the one `inputs.conventions` shape, its shared sections and, per built-in, its
-  per-format sections, published with the schemas, each section documented as
-  acting on facts or on items;
-- shared vocabularies first: Kubernetes and Tetragon `workloads`, database
+- each built-in's conventions as options in the schema it declares
+  ([every built-in through the protocol](#every-built-in-through-the-protocol)),
+  a built-in at a time, each building a step inside it;
+- shared option fragments first: Kubernetes and Tetragon `workloads`, database
   `naming`, public API `exclude` and `mark`;
+- CEL rules over the extraction, evaluated by core in a bounded worker, with a
+  CEL environment for extractions (`item`, its `data`, and the extraction's
+  other items by ID);
 - each built-in's README gains a "Conventions" section before `## Extending`, so
   a team reads the tiers in order.
 
-Checks: each convention section gives the extraction its documentation says, on
-the fixtures of every built-in that reads it; a definition with an unknown
-convention or an ill-typed hook fails to load, naming it; no convention requires
-`--trust`.
+Checks: each option and rule gives the extraction its documentation says, on the
+fixtures of every built-in that reads it; a definition with an unknown option or
+an ill-typed rule fails to load, naming it; no convention requires `--trust`.
 
-### Builds that move to SDKs we have
+### Extensions on SDKs we have
 
-`prisma-schema` and `go-orm-schema` build in TypeScript and Go
-([where each layer lives](#where-each-layer-lives)), whose SDKs exist, so they
-need no new SDK: only phase 1's facts envelope, and the runner carrying a Rust
-reader's facts to a build in another language. They come after phase 1, and
-their order beside Java is by demand:
+`prisma-schema` and `go-orm-schema` move out to the TypeScript and Go SDKs,
+which exist, so they need no new SDK. They come after phase 1, and their order
+beside Java is by demand:
 
-- `prisma-schema`: the `prisma` crate's parser becomes its read layer for Prisma
-  5 to 7, writing `prisma.*` facts, and a TypeScript reader of `contract.json`
-  is its read layer for Prisma 8. Its passes move to a TypeScript library in
-  `@githubnext/projections-sdk`.
-- `go-orm-schema`: the `go-orm` crate's parser stays its read layer, writing its
-  facts, and its passes move to a Go package in `sdk-go`.
-- Each removes its Rust passes in the same release, with a migration note.
-- A Drizzle built-in, if trials ask for one, starts in this shape: drizzle-kit's
-  migration snapshots read (in Rust, if their format is versioned), `drizzle.*`
-  facts, and a TypeScript build.
+- `prisma-schema` becomes `@githubnext/projections-prisma`, an npm package whose
+  steps and default are [the example](#an-extension-is-a-library-of-steps)'s.
+- `go-orm-schema` becomes a Go extension, reading Go source with Go's own
+  packages, as `go-request-flows` does, where today a Rust lexer reads it.
+- Each removes its Rust library in the same release, with a migration note.
+- Drizzle ([#1280](https://github.com/githubnext/projections/pull/1280)) lands
+  bundled, and moves out to TypeScript the same way, in a release of its own.
 
 ### Then, by demand
 
 Each later SDK repeats phase 1's list: the core and driver, `tools` support, a
-CI job, schemas for the facts kinds its libraries read, its libraries, the gate
-adapter, `.sdks/<language>.yaml`, publishing and documentation. Java is next.
+CI job, its extensions, the gate adapter, `.sdks/<language>.yaml`, publishing
+and documentation, with its integrations moving out one at a time. Java is next.
 After it, demand decides (issues, discussions, contributors, trials), defaulting
 to where tier 3 is needed (see
 [every built-in by tier](#what-it-says-about-the-order)):
 
 1. **Java**: `spring-di`'s helper is already Java, so `spring-beans` moves to a
-   Java library as `dotnet-services` does, and is removed in that release.
-   `jpa-schema` keeps its Rust reader, which writes `jpa.*` facts, and its build
-   moves to Java in the same release, though its conventions are tiers 1 and 2.
-   Release assets until Maven Central is approved.
-2. **Ruby and Elixir**: `rails-schema` and `ecto-schema` keep their Rust readers
-   and build in Ruby and Elixir. Libraries for route DSLs that generate routes
-   need more than one-way facts. A team's routing helper is a `Method`
-   (`rails-routing`) or a `Macro` (`phoenix-routing`) that runs inside the Rust
-   evaluator and calls its scope and expansion utilities, so a Ruby or Elixir
-   pass can't do the same over a facts document after the fact. The phase starts
-   by designing that boundary: a staged contract in which the evaluator reports
-   each call it can't resolve with its scope, the library answers with the
-   routes and scopes it expands to, and the evaluator evaluates them in place.
-   Until that contract exists, `rails-routes` and `phoenix-routes` build in
-   Rust: tiers 1 and 2 (fixed and argument-dependent macros, which run in the
-   evaluator) cover them, and a data-driven DSL stays a Rust pass on the
-   existing `Method` and `Macro` extension points. Once it exists, their builds
-   move whole to Ruby and Elixir, and their Rust passes are removed in that
-   release.
-3. **Python and PHP**. Python: the runner's module becomes the published package
-   from the same source, for the rare `django-migrations` operation and custom
-   extractors. `python-public-api`, `django-schema` and `django-migrations`
-   build in it: `python-api` and `django-models` move to it whole, and
-   `django`'s passes move over its Rust migration reader; each Rust build is
-   removed in that release. PHP, from its mirror repository: `laravel-schema`
-   and `php-public-api` keep their Rust readers and build in PHP, and
-   `laravel-routes` follows once the evaluator boundary designed for Ruby and
-   Elixir serves it too.
-4. **Swift**: `swift-public-api` keeps its Rust reader of symbol graphs and
-   builds in Swift; its conventions are tier 1. The SDK also serves custom
-   extractors, whose `projections init` starter speaks the protocol today, from
-   its mirror repository.
+   Java extension, with the helper inside it, as `dotnet-services` does, and is
+   removed in that release. `jpa-schema` follows. Release assets until Maven
+   Central is approved.
+2. **Ruby and Elixir**: `rails-routes`, `rails-schema`, `phoenix-routes` and
+   `ecto-schema`. A team's routing helper is a `Method` (`rails-routing`) or a
+   `Macro` (`phoenix-routing`) inside today's Rust evaluator; in a Ruby or
+   Elixir extension it is code in the team's own language, between the
+   evaluator's steps. Until then, a data-driven DSL stays a Rust pass on the
+   existing `Method` and `Macro` extension points.
+3. **Python and PHP**. Python: the runner's module becomes the published SDK
+   from the same source, and `python-public-api`, `django-schema` and
+   `django-migrations` move to Python extensions, the first two with their
+   helpers inside them. PHP, from its mirror repository: `laravel-routes`,
+   `laravel-schema` and `php-public-api`.
+4. **Swift**: `swift-public-api` moves to a Swift extension; its conventions are
+   tier 1. The SDK also serves custom extractors, whose `projections init`
+   starter speaks the protocol today, from its mirror repository.
+5. **Aspire**: `aspire-app-model` moves to a C# extension when its users need
+   tier 3 regularly.
 
 ## Alternatives considered
 
-- **Stay Rust-only.** It's the status quo, and it's why an all-C# repository
-  needs a Rust toolchain to add a pass.
-- **Build every built-in in Rust, reading in any language.** It keeps a single
-  binary and no runtime per run, but forces every team's passes into Rust, since
-  a team's passes compose with the defaults in one process.
-- **Build a built-in in two languages**, Rust for teams without the ecosystem's
+- **Stay Rust-only, every integration bundled.** It's the status quo. It keeps
+  one binary, but an all-C# repository needs a Rust toolchain to add a step, and
+  a change to one ecosystem's integration is a release of all of Projections.
+- **A facts seam** (the previous revision): every built-in's reader writes a
+  facts document, and core carries it, applies conventions to it and passes it
+  to a library in the ecosystem's language. Facts became a second public
+  contract, one per ecosystem, that core had to version and keep stable, so an
+  ecosystem's change became core's; each integration was split across two
+  languages; and a team could add its own facts in one place, after the reader.
+  An extension keeps its reading and its building together, as steps a team can
+  compose anywhere, behind the one protocol core already has.
+- **Fixed hook points**: named slots a team's code plugs into, such as "after
+  the reader" or "before naming". Every convention we've seen needs a different
+  slot, and each slot is an API to keep. Public steps and a default short enough
+  to copy let a team put code anywhere.
+- **An integration in two languages**, Rust for teams without the ecosystem's
   runtime and the ecosystem's language for teams that extend it. It doubles the
-  maintenance of every pass, and the two drift.
-- **Apply tiers 1 and 2 in each built-in's library**, as passes every SDK
-  exports. Every SDK would implement every convention section and hook
-  environment, and a section would behave differently by language. The engine
-  applies them once, the same way for every built-in.
-- **Port each Rust core into every language.** The Ruby, Elixir and JPA readers
-  are thousands of lines each; copies would drift from every fix, the problem
-  decomposition exists to solve. Facts give every build language the same model
-  from one reader.
+  maintenance of every step, and the two drift.
+- **Install extensions on demand**, as `gh` and `az` do. It would put packages
+  on a machine without the team's package manager asking for them, and keep the
+  version out of the lockfile.
 - **Ship the Engine as WebAssembly or a C library inside every SDK**, so no SDK
   ports normalization. It would add a WebAssembly runtime or native binaries to
   SDKs that today need only their standard library. The ported surface is small,
   and the suite holds it to the Engine's answers.
-- **A library server**: the Rust core runs as a long-lived process that passes
-  in any language call over JSON-RPC. It's chatty, adds a process lifecycle to
-  every extension, and puts the facts behind calls rather than in a document a
-  test can hold.
-- **Keep shipped Rust libraries beside the native ones**, maintained but not
-  extended. It would double the work on every fact and pass for libraries nobody
-  depends on yet, at 0.x.
+- **A library server**: a Rust reader runs as a long-lived process that steps in
+  any language call over JSON-RPC. It's chatty, adds a process lifecycle to
+  every extension, and puts the model behind calls rather than in typed values.
+- **Keep shipped Rust libraries beside their extensions**, maintained but not
+  extended. It would double the work on every step for libraries nobody depends
+  on yet, at 0.x.
 - **Hooks inside the helpers**: rejected by #1185 and the decomposition design,
-  and kept rejected here; the facts seam is the alternative.
-- **A versioned facts document per library** (`facts/dotnet-services/v0`, a JSON
-  Schema with a fixed, nested structure), the first revision's design. What
-  counts as a fact is too open-ended for that: each helper keeps learning more,
-  so any rename or new required field would be a new major version of the whole
-  document, breaking every library and extension that reads it at once. Nested
-  structure also ties a new fact to its parent's shape, and shared facts (a
-  source location) would be copied into each library's schema. Kinds confine a
-  change to the one kind that changed, let the old and new kind run side by
-  side, and let readers skip what they don't know.
+  and kept rejected. A helper never runs a team's code; a team's code is a local
+  extension.
 - **Off-the-shelf generators**: see
   [our generator or an off-the-shelf one](#our-generator-or-an-off-the-shelf-one).
 - **GitHub Packages for NuGet and Maven**: it needs authentication to read.
 
 ## Decided
 
-The owner's decisions on the open questions of earlier revisions:
+The owner's decisions:
 
-1. **The facts seam for .NET: passes over typed facts in a separate process.**
-   No in-process hooks over live Roslyn or EF Core objects.
-2. **The built-ins run the C# libraries after phase 1.**
-3. **Shipped Rust libraries** for code ecosystems are removed in the release
-   that ships their native replacement
-   ([libraries already shipped](#libraries-already-shipped-in-rust)).
-4. **The held decompositions** (`efcore-schema`,
+1. **Integrations are extensions** (2026-12-17). Core has one seam, the
+   versioned extension protocol: an extension takes the repository and its
+   options and returns an extraction. Core versions the protocol and the
+   extraction format; each extension has its own semantic version. Extensions
+   for code ecosystems are written in their ecosystem's language and pinned by
+   its package manager; language-neutral formats are bundled Rust extensions.
+   Comparisons pin each side's extension version. It replaces the facts seam
+   ([integrations as extensions](#integrations-as-extensions)).
+2. **An extension is a library of steps** (2026-12-17). Small, typed, public
+   steps; a default extractor short enough to copy; a team's own function that
+   inserts, replaces or drops code between any two steps. No fixed hook points
+   ([a library of steps](#an-extension-is-a-library-of-steps)).
+3. **No facts layer in core.** A .NET extension still runs a helper that loads
+   the application and passes JSON to its C# code, in the flat, tagged shape
+   #1289 specified, but that JSON is the extension's own. No in-process hooks
+   over live Roslyn or EF Core objects.
+4. **Tiers.** Tier 1 is an options schema each extension declares and core
+   validates; tier 2 is CEL rules over any extraction, in core; tier 3 is a
+   local extension that composes a published extension's steps.
+5. **Migration with no big bang.** Every built-in first runs through the
+   protocol in process, with its own version; then they move out, one at a time.
+   Before 1.0, a move may break. A new built-in may start bundled.
+6. **Rust libraries that move** are removed in the release that ships their
+   extension ([built-ins that move out](#built-ins-that-move-out)).
+7. **The held decompositions** (`efcore-schema`,
    [#1185](https://github.com/githubnext/projections/pull/1185), and
    `dotnet-public-api`) stay held until phase 1, with no provisional merge.
-5. **Names.** NuGet: reserve the `GitHubNext.Projections` prefix. Maven:
+8. **Names.** NuGet: reserve the `GitHubNext.Projections` prefix. Maven:
    `com.githubnext`, verified by DNS TXT on githubnext.com, so artifacts are
    `com.githubnext.projections:<artifact>`. PyPI and RubyGems:
    `githubnext-projections`. Hex: `githubnext_projections`.
-6. **The .NET floor.** The SDK targets `net10.0`. The helper keeps whatever
+9. **The .NET floor.** The SDK targets `net10.0`. The helper keeps whatever
    target it needs to load older applications.
-7. **Registry ownership and approval: deferred.** SDKs ship through release
-   assets and Git tags until then, and npm waits too.
-8. **Option B: held**, to avoid too many ways to do the same thing. It is out of
-   phase 0 and revisited only on a demonstrated gap.
-9. **Facts are always the seam; stable kinds are on demand.** Every built-in's
-   read writes the facts document, with a schema per kind, but a kind becomes
-   stable, a contract to keep, only when something outside its built-in relies
-   on it: a team's hooks or passes, or another SDK's custom extractor through
-   upstream facts.
-10. **Configuration tiers.** CEL is tier 2, and there is one
-    `inputs.conventions` shape with per-format sections.
-11. **SwiftPM and Composer: mirror repositories**,
+10. **Registry ownership and approval: deferred.** Packages ship through release
+    assets and Git tags until then, and npm waits too.
+11. **Option B: held**, to avoid too many ways to do the same thing. It is out
+    of phase 0 and revisited only on a demonstrated gap.
+12. **SwiftPM and Composer: mirror repositories**,
     `githubnext/projections-swift` and `githubnext/projections-php`, synced by
     the Release workflow, built only when each SDK starts.
-12. **Typed Rust.** Generate the typed `schema` module and adopt it
+13. **Typed Rust.** Generate the typed `schema` module and adopt it
     incrementally: new or touched built-ins use it; no migration all at once.
-13. **The order after .NET.** Java is next. After it, demand decides (issues,
+14. **The order after .NET.** Java is next. After it, demand decides (issues,
     discussions, contributors, trials), defaulting to the tier order: Ruby and
     Elixir, then Python and PHP. Tiers 1 and 2 ship alongside the .NET phase.
-14. **A .NET 10 runtime for the .NET built-ins.** `dotnet-di`, `efcore-schema`
-    and `dotnet-public-api` require a .NET 10 runtime from phase 1, since their
-    C# entries compose `net10.0` libraries; their READMEs and the changelog say
-    so. The SDK doesn't also target `net8.0` for the built-ins' prebuilt
-    entries: that would keep today's reach (the helper alone needs .NET SDK
-    8.0.100 or newer) at the cost of a second target to build and test.
-15. **Facts are a flat array of tagged objects that change kind by kind.** Each
-    fact has a namespaced `kind` and, when it can be referred to, an `id`;
-    relations are by ID. Within a kind changes are additive, a breaking change
-    mints a new kind, readers are open-world, kinds can be experimental, a CI
-    gate checks stable kinds against the last release, and only the envelope has
-    a document version ([the shape of facts](#the-shape-of-facts),
-    [how facts change](#how-facts-change)).
-16. **Hooks run natively, in the engine.** Tier 2 hooks run on the rules
-    interpreter natively: the same crate, standard library, checker and cost
-    meter as `rules.wasm`, which a test holds to the same results, with no I/O
-    functions by construction. A comparator runs in the WebAssembly sandbox
-    because a pull request's base judges its head in the reviewer's process; a
-    convention is the extracted commit's own configuration, applied while
-    extracting that commit, so it is in the extractor's position. Since decision
-    17, the engine evaluates hooks rather than each built-in's library, in a
-    worker process of its own under an extractor's memory ceiling and timeout,
-    so tier 2 works the same beside a tier 3 extension in any language, and a
-    team that moves one convention into code keeps the others.
-17. **Where each layer lives** (2026-12-17). An extractor reads, writes facts
-    and builds. Read uses whatever reads the source most definitively: the
-    ecosystem's toolchain if it exposes a documented, versioned model, otherwise
-    our own parser, usually Rust. Facts are always the seam. Build is in the
-    language the built-in's users extend it in: the ecosystem's language for
-    built-ins with a code audience, and Rust for formats, lockfiles and
-    configuration; no built-in builds in two languages. Tiers 1 and 2 are the
-    engine's, applied over facts before the first pass and over items after the
-    last ([where each layer lives](#where-each-layer-lives)).
+15. **A .NET 10 runtime for the .NET extensions.** `dotnet-di`, `efcore-schema`
+    and `dotnet-public-api` require a .NET 10 runtime from phase 1, since they
+    are `net10.0` extensions; their READMEs and the changelog say so. The SDK
+    doesn't also target `net8.0`: that would keep today's reach (the helper
+    alone needs .NET SDK 8.0.100 or newer) at the cost of a second target to
+    build and test.
+16. **Rules run natively, in core.** Tier 2 rules run on the rules interpreter
+    natively: the same crate, standard library, checker and cost meter as
+    `rules.wasm`, which a test holds to the same results, with no I/O functions
+    by construction, in a worker process under an extractor's memory ceiling and
+    timeout. A comparator runs in the WebAssembly sandbox because a pull
+    request's base judges its head in the reviewer's process; a rule is the
+    extracted commit's own configuration, applied while extracting that commit,
+    so it is in the extractor's position.
 
 ## Open questions
 
-None remain open.
+The model is decided; these details aren't:
+
+- **References across extensions.** An item one extension returns may refer to
+  another's: a Deployment running an image a Dockerfile builds, a route calling
+  a service. That needs stable, namespaced item IDs that one extension can name
+  without depending on the other.
+- **Renderers.** Probably not the same treatment: renderers are generic over the
+  extraction formats core versions, so they don't need a package per ecosystem.
+  To be confirmed.
+- **The bundled set and its versions.** Which extensions ship with the CLI
+  (language-neutral formats, surely; the dependency and lockfile readers,
+  perhaps), how a bundled extension's version moves, and whether a team can pin
+  another version of one.
+- **The protocol's transport.** A process with JSON on stdin and stdout, as
+  custom extractors use today, in process for bundled extensions, or both.
+- **Trust.** Running an extension is running code from the repository's
+  dependencies. Today `--trust` covers custom extractors; whether an extension
+  the lockfile pins needs the same grant, or a narrower one, is open.
+- **Expressions inside an extension.** Whether an extension may declare an
+  option that holds a CEL expression, evaluated with core's interpreter while it
+  reads (a naming strategy, a macro whose routes depend on its arguments), or
+  must leave those to tier 3.

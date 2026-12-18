@@ -29,12 +29,11 @@ A built-in's own declarative configuration, such as `go-request-flows`'
 `inputs.flagChecks`, is only sugar over the same utilities for the commonest
 cases: it builds a pass that a team could write itself, never a separate
 mechanism. Static configuration can't express real conventions, so it is never
-the only way in. The shared conventions the
-[extractor SDKs proposal](proposals/extractor-sdks.md#where-each-layer-lives)
-adds (`inputs.conventions` and CEL hooks) are different: the engine applies them
-to any built-in's facts and items, the same way for every built-in, so they
-aren't a pass of any library. They aren't the only way in either: whatever one
-does, a pass can do.
+the only way in. The
+[extractor SDKs proposal](proposals/extractor-sdks.md#conventions-in-three-tiers)
+adds CEL rules over a finished extraction, which core evaluates the same way for
+every built-in, so they aren't a pass of any library. They aren't the only way
+in either.
 
 The rule applies to every integration from now on, community contributions
 included.
@@ -93,10 +92,11 @@ model, family APIs and conformance expectations.
 ```
 
 The
-[extractor SDKs proposal](proposals/extractor-sdks.md#where-each-layer-lives)
-names three layers: the core utilities read, their typed facts are the seam, and
-the passes build the extraction. Facts let read and build be in different
-languages; a team's passes always share the build's language.
+[extractor SDKs proposal](proposals/extractor-sdks.md#an-extension-is-a-library-of-steps)
+makes each built-in an extension with a version of its own, and states this rule
+as a library of small, typed, public steps whose default is a short function a
+team can copy and change between any two steps. Named passes are a convenience
+over such steps, not the only place a team's code can go.
 
 **Core utilities** do the work that needs care and that every variation shares:
 load and type-check the program, resolve calls, find routes, recognize sinks.
@@ -334,8 +334,8 @@ core instead of each inventing one. The waves are the plan; progress is the
    SDK module, and `go-public-api` shares its loader. `go-dependencies` reads
    `go.mod` itself and `go-orm-schema` reads Go source itself, both without a
    toolchain, so their cores become Rust library crates instead. Under the
-   proposal's layer rule, `go-orm-schema`'s Rust crate later keeps only its
-   reader, and its passes move to Go.
+   [extractor SDKs proposal](proposals/extractor-sdks.md#extensions-on-sdks-we-have),
+   `go-orm-schema` later moves out as a Go extension.
 2. **TypeScript helpers and the renderer kit.** `typescript-support` becomes a
    public typed loader exported from `@githubnext/projections-sdk`, and
    `typescript-public-api`, `effect-di` and `nestjs-di` become passes on top of
@@ -343,18 +343,17 @@ core instead of each inventing one. The waves are the plan; progress is the
    (`text-diff`, `runtime-policy`, `file-packing`) export their models and
    layouts through the SDK. This proves the pattern for renderers before `graph`
    does it.
-3. **.NET.** The helper stays the read layer and gathers facts, and
-   `dotnet-public-api`, `dotnet-di` and `efcore-schema` become compositions in
-   C# on the .NET SDK
+3. **.NET.** `dotnet-public-api`, `dotnet-di` and `efcore-schema` become C#
+   extensions on the .NET SDK, each running the helper privately
    ([phase 1](proposals/extractor-sdks.md#phase-1-the-net-sdk-and-its-libraries)),
-   then `nuget-dependencies`, in Rust.
+   then `nuget-dependencies`, which stays bundled, in Rust.
 4. **Ruby and Elixir readers.** `ruby-support` and `elixir-support` become
    public Rust crates, followed by `rails-routes`, `rails-schema` and
    `bundler-dependencies`, then `phoenix-routes`, `ecto-schema` and
    `mix-dependencies`. Routes come first because conventions matter most there
-   (house route helpers and scopes). Under the proposal's layer rule, the
-   readers stay Rust and the route and schema passes later move to Ruby and
-   Elixir; the dependency built-ins stay Rust.
+   (house route helpers and scopes). Under the extractor SDKs proposal, the
+   route and schema built-ins later move out as Ruby and Elixir extensions, one
+   at a time; the dependency built-ins stay bundled, in Rust.
 5. **Large renderers.** `graph` (architecture and dependency layouts), `api`,
    `database`, `dependency-injection` and `github-actions` move their models and
    passes into SDK exports.
@@ -364,11 +363,10 @@ core instead of each inventing one. The waves are the plan; progress is the
    `rust-public-api`, `workspace-dependencies`, `cargo-dependencies` and the
    rest. Each gets its parser and model published as a library crate with a
    default composition. Do the ones teams extend most often first: OpenAPI, JPA,
-   Spring and Terraform. Where the proposal's layer rule puts a built-in's build
-   in its ecosystem's language (JPA, Spring, Django and the public APIs, among
-   these), its Rust passes are interim: the release whose SDK ships their
-   replacement removes them, and a Rust parser among them stays as the read
-   layer.
+   Spring and Terraform. Where the extractor SDKs proposal moves a built-in out
+   to an extension in its ecosystem (JPA, Spring, Django and the public APIs,
+   among these), its Rust crate is interim: the release that ships the extension
+   removes it.
 7. **Small and development-only built-ins.** `code-statistics`,
    `repository-map`, `command-output`, `renderer-scenarios` and `gallery` come
    last because they have little to extend.
