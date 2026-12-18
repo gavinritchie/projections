@@ -380,6 +380,23 @@ and Rust is Projections' own; they ship with the CLI because there's no
 ecosystem package manager to install them with. How the bundled set and its
 versions are chosen is an [open question](#open-questions).
 
+**An allowed exception: one format in several languages.** By default a
+language-neutral format has one extension, in Rust. That stays open to
+implementing one format in more languages, such as OpenAPI in Rust, TypeScript
+and Python, when it's well warranted. It's an exception we allow, not a plan:
+
+- **What justifies one.** Repeated, real demand from teams in that language to
+  customize the format with tier 3 code: issues, discussions and trials that
+  options and rules couldn't satisfy, not one request or a guess.
+- **How the implementations stay in sync.** Each passes
+  [the one conformance suite](#one-conformance-suite) for that format: the same
+  fixtures and expected outputs, the same item IDs and the same step names, so a
+  team can switch from one language's extension to another's with no diff in its
+  projection.
+- **What it costs.** Every step is maintained once per language, every fix lands
+  in each, and the suite has to cover the whole format, not only the cases one
+  implementation happens to test.
+
 ### Comparisons pin each side
 
 Each side of a comparison is extracted with the extension version pinned at that
@@ -1741,9 +1758,12 @@ to where tier 3 is needed (see
   the reader" or "before naming". Every convention we've seen needs a different
   slot, and each slot is an API to keep. Public steps and a default short enough
   to copy let a team put code anywhere.
-- **An integration in two languages**, Rust for teams without the ecosystem's
-  runtime and the ecosystem's language for teams that extend it. It doubles the
-  maintenance of every step, and the two drift.
+- **An integration for a code ecosystem in two languages**, Rust for teams
+  without the ecosystem's runtime and the ecosystem's language for teams that
+  extend it. It doubles the maintenance of every step, and the two drift. A
+  language-neutral format is different, and may have more than one
+  implementation as an
+  [allowed exception](#bundled-extensions-for-language-neutral-formats).
 - **Install extensions on demand**, as `gh` and `az` do. It would put packages
   on a machine without the team's package manager asking for them, and keep the
   version out of the lockfile.
