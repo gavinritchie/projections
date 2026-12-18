@@ -10,8 +10,8 @@ export const viewChangeAnimationId = 'projections-view-change'
 
 /**
  * Marks the root of a subtree that moves itself across a view change, such as a canvas laid out by the renderer: the
- * kit's page glide measures and moves the element itself with the page, but leaves what is inside it alone. Spread
- * `ownViewChange` onto it.
+ * kit's page glide carries the element only as far as the block it sits in moves, and leaves its own move, and what is
+ * inside it, to the renderer. Spread `ownViewChange` onto it.
  */
 export const ownViewChangeAttribute = 'data-projections-own-view-change'
 /** Spread onto the root of a subtree that moves itself across a view change (`ownViewChangeAttribute`). */

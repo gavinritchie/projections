@@ -31,6 +31,11 @@ export interface GlideItem<K> {
   now: GlideBox
   /** For a block only the new view draws, the box of the fold that stood for it in the old view, which it opens out of. */
   from?: GlideBox | undefined
+  /**
+   * Whether it moves itself across a view change (the SDK's `ownViewChange`): it is carried as far as the block it sits
+   * in moves, and no further, its own move left to it.
+   */
+  own?: boolean | undefined
 }
 
 /**
@@ -65,7 +70,8 @@ const origin: Point = {x: 0, y: 0}
  * How a page moves from one view to the next: each block both views draw from where it was (`was`) to where it is
  * (`now`), and each block only the new view draws fading in, from the fold that stood for it (`from`) where there was
  * one. A block moves with the block it sits in, so only what moves within its parent gets a step of its own: an item
- * shown above a list moves the list's later items, and each carries what it holds. A block that moves less than
+ * shown above a list moves the list's later items, and each carries what it holds. A block that moves itself (`own`)
+ * is only carried. A block that moves less than
  * `glideLeastMovePx` doesn't move. The plan takes as long as its farthest block's travel needs.
  */
 export function planGlide<K>(items: Iterable<GlideItem<K>>): GlidePlan<K> {
@@ -77,8 +83,9 @@ export function planGlide<K>(items: Iterable<GlideItem<K>>): GlidePlan<K> {
   for (const item of items) {
     const carried = (item.parent === undefined ? undefined : starts.get(item.parent)) ?? origin
     const source = item.was ?? item.from
-    const start = source ? {x: source.x - item.now.x, y: source.y - item.now.y} : carried
+    const start = source && !item.own ? {x: source.x - item.now.x, y: source.y - item.now.y} : carried
     starts.set(item.key, start)
+    if (item.own) continue
     if (!item.was) arriving.add(item.key)
     // A block inside one that arrives arrives with it.
     if (item.parent !== undefined && arriving.has(item.parent)) {
