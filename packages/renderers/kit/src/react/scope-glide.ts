@@ -79,9 +79,15 @@ export function captureGlide(root: Element): GlideCapture | undefined {
   return {boxes, ids, folds}
 }
 
-/** Cancels the glide under `root`, if one plays: its blocks drawn where the view puts them. */
+/**
+ * The animations the page's glide started: a renderer's own view change carries `viewChangeAnimationId` too, so a check
+ * waits for it, and the glide stops only its own.
+ */
+const glides = new WeakSet<Animation>()
+
+/** Cancels the glide under `root`, if one plays: its blocks drawn where the view puts them. A renderer's own moves play on. */
 export function stopGlide(root: Element): void {
-  for (const animation of root.getAnimations({subtree: true})) if (animation.id === viewChangeAnimationId) animation.cancel()
+  for (const animation of root.getAnimations({subtree: true})) if (glides.has(animation)) animation.cancel()
 }
 
 /**
@@ -124,7 +130,7 @@ export function playGlide(root: Element, captured: GlideCapture): void {
     if (step.offset.x || step.offset.y) {
       // The offset is on screen; a translate is drawn at the scale of what the block sits in (a zoomed stage, say).
       const {x: sx, y: sy} = drawnScale(step.key.parentElement)
-      startNow(
+      started(
         step.key.animate(
           frames.map(({offset, x, y}) => ({offset, transform: `translate(${x / sx}px, ${y / sy}px)`})),
           {...timing, composite: 'add'},
@@ -132,7 +138,7 @@ export function playGlide(root: Element, captured: GlideCapture): void {
       )
     }
     if (step.arrives) {
-      startNow(
+      started(
         step.key.animate(
           frames.map(({offset, opacity}) => ({offset, opacity})),
           timing,
@@ -149,4 +155,9 @@ export function playGlide(root: Element, captured: GlideCapture): void {
 export function startNow(animation: Animation): Animation {
   animation.currentTime = 0
   return animation
+}
+
+/** A glide's animation, started now (`startNow`) and noted as the glide's own (`stopGlide`). */
+function started(animation: Animation): void {
+  glides.add(startNow(animation))
 }

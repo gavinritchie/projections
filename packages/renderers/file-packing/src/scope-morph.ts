@@ -2,7 +2,7 @@
 // new one does, the view with them, and the circles only the new packing draws fading in, on the kit's view change
 // clock (`useScopeMorph`).
 import {arrivalPresence} from '@githubnext/projections-renderer-kit'
-import type {Circle} from './transition.js'
+import {settle, type Circle} from './transition.js'
 
 /** What a packing draws: its circles and the part of the plane in view, with how large it is drawn. */
 export interface PackingView {
@@ -16,13 +16,15 @@ const mixed = (a: number, b: number, mix: number) => a + (b - a) * mix
 
 /**
  * The frame `mix` (0 to 1) of the way from `from` to `to`: a circle both draw moves and resizes between them, one only
- * `to` draws stands where it goes, fading in (`arrivalPresence`), and the view moves between theirs.
+ * `to` draws opens its room where it goes and fades in (`arrivalPresence`), and the view moves between theirs. Between
+ * the two, siblings are kept apart and inside their folders (`settle`, as between revisions): two packings each free of
+ * overlaps can pass circles through each other on the way, and a circle can stand outside a folder still growing.
  */
 export function morphPacking(from: PackingView, to: PackingView, mix: number): PackingView {
   const was = new Map(from.circles.map(circle => [circle.id, circle]))
   const circles = to.circles.map(circle => {
     const old = was.get(circle.id)
-    if (!old) return {...circle, opacity: circle.opacity * arrivalPresence(mix, false)}
+    if (!old) return {...circle, r: circle.r * mix, opacity: circle.opacity * arrivalPresence(mix, false)}
     return {
       ...circle,
       x: mixed(old.x, circle.x, mix),
@@ -31,6 +33,7 @@ export function morphPacking(from: PackingView, to: PackingView, mix: number): P
       opacity: mixed(old.opacity, circle.opacity, mix),
     }
   })
+  if (mix > 0 && mix < 1) settle(circles)
   const [a, b] = [from.view, to.view]
   const view = {
     x: mixed(a.x, b.x, mix),

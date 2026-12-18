@@ -1,0 +1,84 @@
+import {expect, test, type Page} from '@playwright/test'
+import {build} from 'vite'
+import {fileURLToPath} from 'node:url'
+
+/**
+ * The page's glide across a switch between Changes and All (`useScopeGlide`) moves only what is its own: it waits for
+ * every part still drawing the new scope, even one that starts as another finishes, stops under reduced motion, and
+ * leaves a drawing that moves its own view (`ownViewChange`) to its own move.
+ */
+const kit = fileURLToPath(new URL('../', import.meta.url))
+
+let built: Promise<string> | undefined
+/** The page: `scope-glide-page.ts` bundled. */
+function glidePage() {
+  built ??= (async () => {
+    const output = await build({
+      root: kit,
+      configFile: false,
+      logLevel: 'warn',
+      define: {'process.env.NODE_ENV': '"production"'},
+      build: {
+        write: false,
+        minify: true,
+        lib: {entry: 'browser/scope-glide-page.ts', formats: ['iife'], name: 'scopeGlidePage', fileName: () => 'glide.js'},
+      },
+    })
+    const chunks = (Array.isArray(output) ? output : [output]).flatMap(result => ('output' in result ? result.output : []))
+    const script = chunks.flatMap(chunk => (chunk.type === 'chunk' ? [chunk.code] : [])).join('\n')
+    return `<!doctype html><html><body style="margin:0"><div id="root"></div><script>${script.replaceAll('</script', '<\\/script')}</script></body></html>`
+  })()
+  return built
+}
+
+const idle = {a: false, b: false}
+
+/** The host switches to the Changes scope: the glide measures the page as its filter arrives. */
+async function switchToChanges(page: Page) {
+  await page.evaluate(() => globalThis.scopeGlide.send({type: 'filter', query: '', changesOnly: true, ids: null, scope: null}))
+}
+
+/** How many animations play on the element `id`, once a microtask has run. */
+async function playing(page: Page, id: string): Promise<number> {
+  return page.evaluate(async element => {
+    await Promise.resolve()
+    return document.getElementById(element)?.getAnimations().filter(animation => animation.playState === 'running').length ?? 0
+  }, id)
+}
+
+test.beforeEach(async ({page}) => {
+  await page.setContent(await glidePage())
+})
+
+test('the glide waits for a part that starts drawing the new scope as another finishes', async ({page}) => {
+  await switchToChanges(page)
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: true, reducedMotion: false, pending: {a: true, b: false}}))
+  expect(await playing(page, 'block'), 'waits while a part draws the new scope').toBe(0)
+  // In one commit, one part is done and the other starts.
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: true, reducedMotion: false, pending: {a: false, b: true}}))
+  expect(await playing(page, 'block'), 'still waits for the part that started').toBe(0)
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: true, reducedMotion: false, pending: idle}))
+  expect(await playing(page, 'block'), 'glides once every part has drawn it').toBe(1)
+})
+
+test('reduced motion stops a glide under way, and one still waiting never starts', async ({page}) => {
+  await switchToChanges(page)
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: true, reducedMotion: false, pending: idle}))
+  expect(await playing(page, 'block'), 'glides').toBe(1)
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: true, reducedMotion: true, pending: idle}))
+  expect(await playing(page, 'block'), 'stopped under reduced motion').toBe(0)
+  // Back to All with motion, a part still drawing it, then reduced motion before it lands.
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: true, reducedMotion: false, pending: idle}))
+  await page.evaluate(() => globalThis.scopeGlide.send({type: 'filter', query: '', changesOnly: false, ids: null, scope: null}))
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: false, reducedMotion: false, pending: {a: true, b: false}}))
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: false, reducedMotion: true, pending: {a: true, b: false}}))
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: false, reducedMotion: true, pending: idle}))
+  expect(await playing(page, 'block'), 'lands at once').toBe(0)
+})
+
+test("the glide leaves a drawing's own move playing", async ({page}) => {
+  await switchToChanges(page)
+  await page.evaluate(() => globalThis.scopeGlide.render({scoped: true, reducedMotion: false, pending: idle}))
+  expect(await playing(page, 'block'), 'the page glides').toBe(1)
+  expect(await playing(page, 'own'), 'the drawing moves its own view').toBe(1)
+})
