@@ -213,15 +213,63 @@ pick up a change to the default order: if a release adds a step to the default,
 a team's copy runs without it until the team adds it. Two things keep that
 small: the default composition stays short, so a difference is easy to see, and
 an extension's changelog calls out every change to its default composition, with
-the line to add. An SDK may also offer named passes (`before`, `after`,
-`replace` and `without` over a list of steps) for an extension whose steps share
-one state, as the [pass contract](../extractor-passes.md) describes, but those
-are a convenience: the extension point is the steps and their types.
+the line to add. An SDK also offers named passes (`before`, `after`, `replace`
+and `without` over a list of steps) for an extension whose steps share one
+state, as the [pass contract](../extractor-passes.md) describes, so a team can
+insert a step without copying the default. Either way, the extension point is
+the steps and their types.
 
 Core has no facts layer and no notion of drawing: it receives an extraction.
 Today's APIs say `draw` (`Draw` in C#) for adding items to an extraction, as the
 TypeScript public API library's `api.draw` does. This proposal says "add"; a
 rename is a possible follow-up before 1.0.
+
+### Options reach passes when they're created
+
+1. **Parse once, typed.** The extension declares an options schema, core
+   validates a definition against it (tier 1), and the extension parses the
+   options into a typed `Options` value before any pass runs.
+2. **Configure passes when they're created, not while they run.** A pass is made
+   by a factory that captures its options, such as `tables({naming})`, and
+   `defaults(options)` builds the list from those factories. The state passes
+   share carries only the data being processed, never settings. Closures or
+   structs do this in TypeScript, Go, Rust, C# and Swift alike.
+3. **A team's options pass through.** `compose` gets the extension's typed
+   options and the rest of `inputs`, untouched, so a team's own passes parse
+   their own options:
+
+   ```ts
+   await main((options, inputs) =>
+     defaults(options).after(PASS_TABLES, softDelete({column: String(inputs.softDeleteColumn ?? 'deleted_at')})),
+   )
+   ```
+
+4. **Today's code doesn't do this yet; moving it is migration work.** The
+   TypeScript prototype
+   ([#1312](https://github.com/githubnext/projections/pull/1312)) parses typed
+   options, but its passes ignore them. Rust built-ins read raw
+   `definition["inputs"]` while their passes run, as `prisma-schema`'s files and
+   conventions passes do. Both move to the pattern above.
+
+### How a step is named
+
+A composition refers to a step, to insert before or after it, replace it or drop
+it, by a stable string name that the extension exports as a constant
+(`PASS_TABLES`), not by the function's identity. Function identity doesn't carry
+across languages: Go's function values aren't comparable, Rust closures have no
+equality and function pointers' equality isn't guaranteed, Swift closures aren't
+`Equatable`, and two C# lambdas are never equal.
+
+- **Names are namespaced per extension** (`prisma/tables`), so two extensions
+  composed together can't collide.
+- **Names are public API**, under the extension's semantic version, like step
+  signatures.
+- **A language may check names when it compiles** (literal types in TypeScript;
+  a typed name wrapper in Rust, C# or Swift), but the set of names stays open,
+  never a closed enum, because teams and other extensions add passes.
+- **Composition fails before any pass runs** on an unknown or duplicate name, as
+  it does in the TypeScript, Rust and Go SDKs, and in the C# SDK in
+  [#1292](https://github.com/githubnext/projections/pull/1292).
 
 ### Written and pinned in its ecosystem
 
@@ -525,7 +573,7 @@ substituted), a golden-file comparison, and the conformance harness above.
 | Generated values           | `Basis`, `Generations`                                                                                                  | `NewBasis`, `LoadGenerations`, `Generate`                                                              | `basis()`, `generations()`                                                      | none                             |
 | Tokens                     | the reference crate                                                                                                     | a port, generated weights                                                                              | a port, generated weights                                                       | a port, generated weights        |
 | Passes                     | none in the SDK: 17 library crates each define the same `Pass`/`Passes` (about 80 lines), differing in their state type | none in the module's core: `requestflows` and `publicapi` each define `Passes`                         | shared `Passes`, `Flow`, `Graph`, `Namespace` in `/decomposition`               | none                             |
-| Missing or duplicate names | missing fails when it runs; duplicates allowed, first match                                                             | missing fails when it runs; first match                                                                | both rejected when composed                                                     | —                                |
+| Missing or duplicate names | both rejected before any pass runs (#1278)                                                                              | both rejected before any pass runs (#1278)                                                             | both rejected when composed                                                     | —                                |
 | Conformance harness        | none: each `tests/extend.rs` asserts by hand                                                                            | `requestflows/flowstest` only                                                                          | `compose` in `/decomposition/testing`                                           | none                             |
 | Testing helpers            | the `testing` feature: `context`, `trusted`, `Process`, `extract`, `golden`                                             | none public                                                                                            | none for extractors                                                             | none                             |
 | YAML                       | `parse_yaml`, `parse_yaml_documents`                                                                                    | none (the standard library has none)                                                                   | none                                                                            | none                             |
