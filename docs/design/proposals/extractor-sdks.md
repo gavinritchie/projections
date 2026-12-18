@@ -1056,16 +1056,25 @@ options the Kubernetes extension declares:
 ```
 
 **Tier 2.** On older manifests the owner is a `team` label instead of the
-annotation. Which one applies depends on the manifest, so it's a CEL rule over
-the extraction, which core evaluates after the Kubernetes extension returns. A
-sketch:
+annotation. Which one applies depends on the manifest, so it's CEL rules over
+the extraction, which core evaluates after the Kubernetes extension returns. The
+extension keeps an object's metadata, flattened, under its item's `data.values`.
+A rule applies only to the items its `when` matches, and a later rule wins, so
+the annotation takes precedence over the label, and an item with neither, such
+as a namespace, gets no owner. A sketch:
 
 ```json
 {
   "rules": [
     {
       "field": "owner",
-      "value": "'metadata.annotations[larkspur.dev/team]' in item.data ? item.data['metadata.annotations[larkspur.dev/team]'] : item.data['metadata.labels.team']"
+      "when": "has(item.data.values) && 'metadata.labels.team' in item.data.values",
+      "value": "item.data.values['metadata.labels.team']"
+    },
+    {
+      "field": "owner",
+      "when": "has(item.data.values) && 'metadata.annotations[larkspur.dev/team]' in item.data.values",
+      "value": "item.data.values['metadata.annotations[larkspur.dev/team]']"
     }
   ]
 }
