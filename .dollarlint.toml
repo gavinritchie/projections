@@ -57,7 +57,7 @@ exclude = [
   # Renderer starter template: its {{name}} interpolation is replaced when the template is copied, so the unrendered
   # renderer name cannot satisfy the scenarios schema.
   "packages/cli/templates/renderer/scenarios.json",
-  # Prisma 8 contracts, as Prisma 8.0.0-rc.28 emitted them for @projections/prisma's tests: Prisma's own format, which
+  # Prisma 8 contracts, as Prisma 8.0.0-rc.28 emitted them for @githubnext/projections-prisma's tests: Prisma's own format, which
   # the extension's `parseContract` reads; Prisma publishes no JSON Schema for it.
   "packages/extensions/prisma/test/fixtures/**/contract.json",
   # effect-di helper output goldens: their test-only status/stdout envelope has no published schema, and the tests
