@@ -1048,6 +1048,24 @@ built-in `opens-fitted` check verifies it. Added on 2026-11-10, the day
 always fitting was adopted, after fitting drew the largest graphs' text at
 2-6 px.
 
+### `ownViewChange`
+
+```ts
+ownViewChange: { "data-projections-own-view-change": "" }
+```
+
+Spread onto the root of a subtree that moves itself across a view change (`ownViewChangeAttribute`).
+
+### `ownViewChangeAttribute`
+
+```ts
+ownViewChangeAttribute: "data-projections-own-view-change"
+```
+
+Marks the root of a subtree that moves itself across a view change, such as a canvas laid out by the renderer: the
+kit's page glide measures and moves the element itself with the page, but leaves what is inside it alone. Spread
+`ownViewChange` onto it.
+
 ### `phaseProgress`
 
 ```ts
@@ -1897,6 +1915,16 @@ variedWords(within: boolean): string
 ```
 
 How a varied value relates to its tolerance, in words: `within tolerance` or `beyond tolerance (volatile)`.
+
+### `viewChangeAnimationId`
+
+```ts
+viewChangeAnimationId: "projections-view-change"
+```
+
+The Web Animations `id` of a renderer's view change, on every animation the kit's page glide plays. The renderer
+checks' `settle` waits for animations with it to finish, so a check measures a view once it has landed; give a view
+change a renderer plays with the Web Animations API itself the same `id`.
 
 ### `ViewerAction`
 

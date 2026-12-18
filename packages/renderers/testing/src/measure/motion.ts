@@ -1,0 +1,68 @@
+// Where every item is drawn in each animation frame, from when a recording starts until it is read (for the probe's
+// `motionStart` and `motionRead`): what the `scope-switch` check reads a view change from.
+import type {MotionFrame} from '../types.js'
+import {motionBand} from '../constants.js'
+
+declare global {
+  /** The recording under way in this renderer document, if one is. */
+  var projectionsMotion: {frames: MotionFrame[]; stop: () => void} | undefined
+}
+
+/**
+ * Which of an item's drawings an element is, where the renderer names them: a relationship drawn as several links
+ * (`data-link-key`, `data-edge-key`) or raised over its cards (`data-raised-link`). Their order in the document can
+ * change from frame to frame, so they are told apart by name; what isn't named is told apart by its order.
+ */
+function drawnAs(element: Element): string {
+  const raised = element.getAttribute('data-raised-link')
+  if (raised !== null) return ` raised ${raised}`
+  const link = element.getAttribute('data-link-key') ?? element.getAttribute('data-edge-key')
+  return link === null ? '' : ` ${link}`
+}
+
+/**
+ * Every item drawn and visible (`data-entity-id`, each of its named drawings apart, see `drawnAs`, and the second of a
+ * repeated one keyed `id#1`, and so on) within
+ * `motionBand` viewports of the view, by its box on screen, CSS px: `[x, y, width, height]`.
+ */
+function drawnItems(): Record<string, [number, number, number, number]> {
+  const items: Record<string, [number, number, number, number]> = {}
+  const seen = new Map<string, number>()
+  const [top, bottom] = [-innerHeight * motionBand, innerHeight * (1 + motionBand)]
+  for (const element of document.querySelectorAll('[data-entity-id]')) {
+    const id = `${element.getAttribute('data-entity-id') ?? ''}${drawnAs(element)}`
+    const repeat = seen.get(id) ?? 0
+    seen.set(id, repeat + 1)
+    const {x, y, width, height} = element.getBoundingClientRect()
+    if ((!width && !height) || y + height < top || y > bottom) continue
+    // What no one sees (hidden, or wholly transparent until it fades in) isn't drawn anywhere yet.
+    if (!element.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue
+    items[repeat ? `${id}#${repeat}` : id] = [x, y, width, height]
+  }
+  return items
+}
+
+/** Starts recording where every item is drawn in each animation frame, from this one on, ending any recording before. */
+export function motionStart(): void {
+  globalThis.projectionsMotion?.stop()
+  const frames: MotionFrame[] = []
+  const start = performance.now()
+  let handle = 0
+  const record = (now: number) => {
+    frames.push({ms: now - start, items: drawnItems()})
+    handle = requestAnimationFrame(record)
+  }
+  frames.push({ms: 0, items: drawnItems()})
+  handle = requestAnimationFrame(record)
+  globalThis.projectionsMotion = {frames, stop: () => cancelAnimationFrame(handle)}
+}
+
+/** Ends the recording and returns its frames, the last drawn now; none when no recording was started. */
+export function motionRead(): {frames: MotionFrame[]; viewport: {width: number; height: number}} {
+  const recording = globalThis.projectionsMotion
+  globalThis.projectionsMotion = undefined
+  recording?.stop()
+  const frames = recording?.frames ?? []
+  if (recording) frames.push({ms: frames.at(-1)?.ms ?? 0, items: drawnItems()})
+  return {frames, viewport: {width: innerWidth, height: innerHeight}}
+}

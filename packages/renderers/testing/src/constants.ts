@@ -534,3 +534,24 @@ export const changeValueQuoted = 60
  * collides, with ports to spare, which Chromium reports as `net::ERR_NO_BUFFER_SPACE` (crbug.com/572515601).
  */
 export const transientNetworkErrors: readonly string[] = ['net::ERR_NO_BUFFER_SPACE']
+
+// measure/motion.ts and checks/frame/scope-switch.ts
+
+/** How many viewports above and below the view a motion recording reads items in: one moving into view starts there. */
+export const motionBand = 1
+/** The least an item's corner moves across a scope switch, CSS px, for the `scope-switch` check to read how it moved. */
+export const motionLeastMovePx = 8
+/** The part of its path an item is drawn in for a frame to count as part-way along it: strictly between its ends. */
+export const motionBetween = {from: 0.05, to: 0.95} as const
+/** The fewest frames an item that moves is drawn part-way along its path in, for its move to count as moving. */
+export const motionBetweenFrames = 2
+/**
+ * How long a scope switch is watched once the new scope is drawn, ms: the longest the kit's view change takes (its
+ * `viewChangeLongestMs`, a second) and time for a renderer to start it.
+ */
+export const motionWatchMs = 1600
+/**
+ * The frame a scope switch is watched in, CSS px: a desktop window's, fixed, as a host that sizes its frames gives it.
+ * A frame that followed the renderer's height would grow and shrink with the scope, and refit what it draws.
+ */
+export const motionFrame = {width: 1280, height: 800} as const

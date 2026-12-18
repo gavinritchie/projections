@@ -23,6 +23,20 @@ const diFixedCards =
 const filePackingCells =
   "The file-packing renderer sizes each cell by its data, so a label can't grow its cell, and cuts a file or folder's name to one line even in a cell tall enough to hold it on two or three."
 
+/**
+ * Why the dependency-injection renderer fails `scope-switch`, until it moves its own picture: it lays out its SVG cards
+ * for each scope and draws the new layout at once, rather than with the kit's `useScopeMorph`.
+ */
+const diScopeJump =
+  "The dependency-injection renderer lays out its own SVG cards and arrows for each scope and draws the new scope's layout at once when the host switches between Changes and All, rather than moving its cards there with the kit's useScopeMorph."
+
+/**
+ * Why the GitHub Actions renderer fails `scope-switch`, until it moves its own picture: its cards are laid out for each
+ * scope in the background and placed at once, its stage refitted and scrolled to the new layout's opening view.
+ */
+const actionsScopeJump =
+  "The GitHub Actions renderer lays out its job cards for each scope in the background and places them at once when the host switches between Changes and All, refitting its stage and scrolling it to the new layout's opening view, rather than moving the cards there with the kit's useViewMorph and keeping the view where it was."
+
 /** Every database scenario: each presents an extraction with that room (`databaseStatusRoom`). */
 const databaseScenarios = everyScenario.filter(({directory}) => directory === 'database').map(({key}) => key)
 
@@ -35,6 +49,47 @@ interface ScopedIssue {
   waives: (detail: string) => boolean
   /** The platforms whose fonts it fails with, when only some: elsewhere it isn't listed, so it isn't expected to fail. */
   platforms?: readonly NodeJS.Platform[]
+}
+
+/**
+ * The scenarios whose switch between the Changes scope and All still jumps (`scope-switch`), each with what jumps and
+ * why, until its renderer moves it. Merged into `knownIssues`.
+ */
+const scopeJumps: Record<string, string> = {
+  ...Object.fromEntries(
+    [
+      'captive-fixed',
+      'captive-introduced',
+      'cycle',
+      'forwarded-headers',
+      'grouped-modules',
+      'keyed-generic',
+      'large-shop',
+      'long-names',
+      'orders',
+      'orders-priority',
+      'scoring',
+      'scoring-priority',
+      'several-registrations',
+      'spring-orders',
+      'wide',
+    ].map(id => [`dependency-injection/${id}`, diScopeJump]),
+  ),
+  ...Object.fromEntries(
+    ['delivery', 'fanout', 'many', 'pipeline', 'release', 'steps', 'wide'].map(id => [`github-actions/${id}`, actionsScopeJump]),
+  ),
+  ...Object.fromEntries(
+    ['aspire-ordering', 'go-request-flows', 'go-request-flows-band', 'long-identifiers'].map(id => [
+      `graph/${id}`,
+      'Switching from All back to the Changes scope, the graph canvas draws some cards and relationships at their new places in one frame (from Changes to All they move); the cause in its view change (useViewChange) is not yet found.',
+    ]),
+  ),
+  'database/laravel-helpdesk':
+    "Switching scope, the schema's natural height changes and the stage centres it again at once: a whole table and its rows shift about 30 px in one frame while the schema's own move (useFrameMorph) carries them within it.",
+  'database/enum-value':
+    "Switching scope, a primary key's marker (subscriptions_pkey) is drawn on another row of its table at once: the schema's move carries rows and links, not a key's marker between rows.",
+  'database/ecto-storefront':
+    "Switching scope, a foreign key's constraint row is drawn at its new place in its table at once: the schema's move carries columns and links, not the table's constraint rows.",
 }
 
 /** Whether a known issue applies on the platform the checks run on. */
@@ -123,6 +178,8 @@ const knownIssues: Record<string, Partial<Record<CheckId, string | ScopedIssue>>
     'extraction-status': databaseStatusRoom,
   },
 }
+
+for (const [key, cause] of Object.entries(scopeJumps)) knownIssues[key] = {...knownIssues[key], 'scope-switch': cause}
 
 /**
  * The Inspector's built-in checks (neutral endpoints, still holds, per-step

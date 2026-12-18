@@ -396,3 +396,17 @@ test('folders with an emphasized change inside them, at any depth, hold changes:
   // A change not emphasized yet leaves its folders plain.
   assert.deepEqual(holding([drawn('src', undefined, true), drawn('src/a.ts', 'src', true, 0)]), [])
 })
+
+test('a scope switch moves and resizes each circle both packings draw, and fades in what only the new one draws', async () => {
+  const {morphPacking} = await import('../node_modules/.cache/test/scope-morph.js')
+  const circle = (id, x, y, r) => ({id, x, y, r, opacity: 1, depth: 1, filled: true, value: r, local: 1})
+  const view = scale => ({x: 0, y: 0, width: 500, height: 500, scale})
+  const from = {circles: [circle('src', 100, 100, 50)], view: view(1)}
+  const to = {circles: [circle('src', 200, 300, 100), circle('docs', 400, 400, 20)], view: view(0.5)}
+  const half = morphPacking(from, to, 0.5)
+  const src = half.circles.find(item => item.id === 'src')
+  assert.deepEqual([src.x, src.y, src.r], [150, 200, 75])
+  assert.ok(half.circles.find(item => item.id === 'docs').opacity < 1)
+  assert.equal(half.view.scale, 0.75)
+  assert.equal(morphPacking(from, to, 1).circles.find(item => item.id === 'docs').opacity, 1)
+})
