@@ -25,10 +25,16 @@ determinism and caching guarantees (its source is part of the cache key), and
 picks up fixes to the core automatically, because it composes the core rather
 than copying it.
 
-Declarative configuration, such as `go-request-flows`' `inputs.flagChecks`, is
-only sugar over the same utilities for the commonest cases: it builds a pass
-that a team could write itself, never a separate mechanism. Static configuration
-can't express real conventions, so it is never the only way in.
+A built-in's own declarative configuration, such as `go-request-flows`'
+`inputs.flagChecks`, is only sugar over the same utilities for the commonest
+cases: it builds a pass that a team could write itself, never a separate
+mechanism. Static configuration can't express real conventions, so it is never
+the only way in. The shared conventions the
+[extractor SDKs proposal](proposals/extractor-sdks.md#where-each-layer-lives)
+adds (`inputs.conventions` and CEL hooks) are different: the engine applies them
+to any built-in's facts and items, the same way for every built-in, so they
+aren't a pass of any library. They aren't the only way in either: whatever one
+does, a pass can do.
 
 The rule applies to every integration from now on, community contributions
 included.
@@ -85,6 +91,12 @@ model, family APIs and conformance expectations.
         │ (a few lines, plus the runner that                │ Main(Default + its pass)
         │  starts it with the project's toolchain)          │ (custom extractor, its own source)
 ```
+
+The
+[extractor SDKs proposal](proposals/extractor-sdks.md#where-each-layer-lives)
+names three layers: the core utilities read, their typed facts are the seam, and
+the passes build the extraction. Facts let read and build be in different
+languages; a team's passes always share the build's language.
 
 **Core utilities** do the work that needs care and that every variation shares:
 load and type-check the program, resolve calls, find routes, recognize sinks.
@@ -321,7 +333,9 @@ core instead of each inventing one. The waves are the plan; progress is the
 1. **Go.** This wave was piloted on `go-request-flows`, whose core is in the Go
    SDK module, and `go-public-api` shares its loader. `go-dependencies` reads
    `go.mod` itself and `go-orm-schema` reads Go source itself, both without a
-   toolchain, so their cores become Rust library crates instead.
+   toolchain, so their cores become Rust library crates instead. Under the
+   proposal's layer rule, `go-orm-schema`'s Rust crate later keeps only its
+   reader, and its passes move to Go.
 2. **TypeScript helpers and the renderer kit.** `typescript-support` becomes a
    public typed loader exported from `@githubnext/projections-sdk`, and
    `typescript-public-api`, `effect-di` and `nestjs-di` become passes on top of
@@ -329,14 +343,18 @@ core instead of each inventing one. The waves are the plan; progress is the
    (`text-diff`, `runtime-policy`, `file-packing`) export their models and
    layouts through the SDK. This proves the pattern for renderers before `graph`
    does it.
-3. **.NET.** `dotnet-support` becomes a published, typed library for the helper,
-   with `dotnet-public-api`, `dotnet-di` and `efcore-schema` as compositions,
-   then `nuget-dependencies`.
+3. **.NET.** The helper stays the read layer and gathers facts, and
+   `dotnet-public-api`, `dotnet-di` and `efcore-schema` become compositions in
+   C# on the .NET SDK
+   ([phase 1](proposals/extractor-sdks.md#phase-1-the-net-sdk-and-its-libraries)),
+   then `nuget-dependencies`, in Rust.
 4. **Ruby and Elixir readers.** `ruby-support` and `elixir-support` become
    public Rust crates, followed by `rails-routes`, `rails-schema` and
    `bundler-dependencies`, then `phoenix-routes`, `ecto-schema` and
    `mix-dependencies`. Routes come first because conventions matter most there
-   (house route helpers and scopes).
+   (house route helpers and scopes). Under the proposal's layer rule, the
+   readers stay Rust and the route and schema passes later move to Ruby and
+   Elixir; the dependency built-ins stay Rust.
 5. **Large renderers.** `graph` (architecture and dependency layouts), `api`,
    `database`, `dependency-injection` and `github-actions` move their models and
    passes into SDK exports.
@@ -346,7 +364,11 @@ core instead of each inventing one. The waves are the plan; progress is the
    `rust-public-api`, `workspace-dependencies`, `cargo-dependencies` and the
    rest. Each gets its parser and model published as a library crate with a
    default composition. Do the ones teams extend most often first: OpenAPI, JPA,
-   Spring and Terraform.
+   Spring and Terraform. Where the proposal's layer rule puts a built-in's build
+   in its ecosystem's language (JPA, Spring, Django and the public APIs, among
+   these), its Rust passes are interim: the release whose SDK ships their
+   replacement removes them, and a Rust parser among them stays as the read
+   layer.
 7. **Small and development-only built-ins.** `code-statistics`,
    `repository-map`, `command-output`, `renderer-scenarios` and `gallery` come
    last because they have little to extend.

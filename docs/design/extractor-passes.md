@@ -8,7 +8,8 @@ other families describe intended additions to their existing support libraries.
 
 ## Decisions
 
-- Add pass APIs to existing language SDK/support surfaces, not new packages.
+- Add pass APIs to each language's extractor SDK or support surface, not to
+  separate pass packages.
 - Additive extensions use preservation conformance: every built-in item remains
   unchanged and extensions may add items.
 - An extension that replaces or removes a default pass uses a separate, lighter
@@ -22,11 +23,14 @@ other families describe intended additions to their existing support libraries.
 ## Common model
 
 An **analysis** is a typed view of a subject, including reusable **facts** about
-its syntax, symbols and references. `Analyze` loads it once per run. Facts
-expose enough information to express conventions without reparsing. They are
-read-only unless a built-in explicitly documents a mutation; as in the Go pilot,
-an analysis that passes mutate serves only one run. Repeat analysis for a second
-run.
+its syntax, symbols and references. `Analyze` loads it once per run. In the
+[extractor SDKs proposal](proposals/extractor-sdks.md#where-each-layer-lives)'s
+terms, analysis is the read layer, its facts are the published seam, and the
+passes build the extraction, so read and build may be in different languages,
+while a team's passes always share the build's language. Facts expose enough
+information to express conventions without reparsing. They are read-only unless
+a built-in explicitly documents a mutation; as in the Go pilot, an analysis that
+passes mutate serves only one run. Repeat analysis for a second run.
 
 A named **pass** consumes a shared **flow** and either succeeds or fails. The
 flow carries the analysis, options, graph, entry points and metadata, plus
@@ -120,7 +124,11 @@ Add common `Pass`, `Passes`, `Flow`, `Graph`, `Node<T>`, `Edge<T>` and
 conformance support to the existing `projections-extractor-sdk` crate at
 `packages/extractors/sdk`; do not add another crate. Each reader keeps its typed
 analysis and default passes beside its thin built-in entry. Use the extractor
-SDK's existing extraction types.
+SDK's existing extraction types. Under the
+[layer rule](proposals/extractor-sdks.md#where-each-layer-lives), Rust is where
+formats, lockfiles and configuration build; a Rust reader whose built-in has a
+code audience in another language keeps only its analysis here once that
+language's SDK ships its passes.
 
 ```rust
 fn analyze(subject: &Subject, options: &Options) -> Result<Analysis>;
