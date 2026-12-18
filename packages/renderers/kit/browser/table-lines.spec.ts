@@ -2,6 +2,7 @@ import {expect, test} from '@playwright/test'
 import {build} from 'vite'
 import {fileURLToPath} from 'node:url'
 import {defaultThemeTokens} from '@githubnext/projections-renderer-sdk/protocol'
+import {ringStylesheet} from '@githubnext/projections-renderer-sdk/rings'
 import {tableLayerDepths, tableLinePrecedence} from '../src/table-layers.js'
 
 /**
@@ -13,7 +14,7 @@ import {tableLayerDepths, tableLinePrecedence} from '../src/table-layers.js'
 const kit = fileURLToPath(new URL('../', import.meta.url))
 
 const pages = new Map<string, Promise<string>>()
-/** The table lines page: the kit's styles, the theme's tokens and color mode, and `table-lines-page.ts` bundled. */
+/** The table lines page: the kit's styles, the SDK's rings, the theme's tokens and color mode, and `table-lines-page.ts` bundled. */
 function linesPage(colorMode: 'light' | 'dark') {
   const page =
     pages.get(colorMode) ??
@@ -38,7 +39,7 @@ function linesPage(colorMode: 'light' | 'dark') {
       const variables = Object.entries(defaultThemeTokens(colorMode))
         .map(([name, value]) => `--projections-${name}: ${value};`)
         .join('\n')
-      return `<!doctype html><html data-color-mode="${colorMode}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{${variables}} body{margin:0;color-scheme:${colorMode}} ${css}</style></head><body><div id="root"></div><script>${script.replaceAll('</script', '<\\/script')}</script></body></html>`
+      return `<!doctype html><html data-color-mode="${colorMode}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{${variables}} body{margin:0;color-scheme:${colorMode}} ${css} ${ringStylesheet()}</style></head><body><div id="root"></div><script>${script.replaceAll('</script', '<\\/script')}</script></body></html>`
     })()
   pages.set(colorMode, page)
   return page
@@ -121,12 +122,18 @@ function crossings(): Crossing[] {
     return middle.left + middle.width / 2
   }
   const head = (key: string) => row(key, null)
+  // A ringed row's ring, an outline inside its edge, in the row's own layer while ringed.
+  const ring = (element: Element): Line => ({
+    z: number(element, '--pk-table-row-z'),
+    rgb: painted(getComputedStyle(element).outlineColor, surface(element)),
+  })
   const crossing = (what: string, x: number, y: number, lines: [Line, Line]): Crossing => ({what, x, y, lines})
   const top = (element: Element) => box(element).top + 0.5
   const bottom = (element: Element) => box(element).bottom - 0.5
   const start = (element: Element, index: number) => box(cell(element, index)).left + 0.5
 
   const [alpha, bravo] = [row('lines', 'alpha'), row('lines', 'bravo')]
+  const ringed = row('ringed', 'ringed')
   const [added, steady, changed, removed] = [
     row('changes', 'added'),
     row('changes', 'steady'),
@@ -136,6 +143,7 @@ function crossings(): Crossing[] {
   const [first, last] = [row('held', 'first'), row('held', 'last')]
   return [
     crossing("row rule meets the heading's rule", across(alpha), top(alpha), [rowLine(alpha, 'Top'), rowLine(head('lines'), 'Bottom')]),
+    crossing("a ring meets the heading's rule", across(ringed), top(ringed), [ring(ringed), rowLine(head('ringed'), 'Bottom')]),
     crossing("row rule meets the frame's foot", across(bravo), bottom(bravo), [rowLine(bravo, 'Bottom'), foot('lines')]),
     crossing('column hairline crosses a row rule', start(bravo, 2), top(bravo), [column(bravo, 2), rowLine(bravo, 'Top')]),
     crossing("column hairline crosses the heading's rule", start(alpha, 2), top(alpha), [
@@ -186,9 +194,16 @@ const distance = (a: number[], b: number[]) => Math.hypot(...a.map((channel, ind
 for (const colorMode of ['light', 'dark'] as const) {
   test(`${colorMode}: where two of a table's lines meet, the one the line precedence ranks higher is drawn on top`, async ({page}) => {
     await page.setContent(await linesPage(colorMode))
+    // Asked of the page itself: its viewport decides the ratio on a phone.
+    test.skip(
+      !Number.isInteger(await page.evaluate(() => devicePixelRatio)),
+      'At a fractional pixel ratio a one-pixel line is antialiased into the fills beside it, so its pixels say nothing about which line wins',
+    )
     await page.evaluate(() => globalThis.showLines())
     await page.evaluate(() => document.fonts.ready)
     const found = await page.evaluate(crossings)
+    const ringed = found.find(({what}) => what.startsWith('a ring'))
+    expect(kinds.get(ringed?.lines[0].z ?? Number.NaN), 'the selected row is layered as ringed').toBe('ring')
     const scale = await page.evaluate(() => devicePixelRatio)
     const png = (await page.screenshot({fullPage: true, scale: 'device'})).toString('base64')
     const pixels = await page.evaluate(pixelsAt, {png, points: found, scale})
@@ -220,5 +235,68 @@ for (const colorMode of ['light', 'dark'] as const) {
     expect(failures).toEqual([])
     // Every crossing whose two lines differ in color was decided by its pixel: none was skipped as indistinct.
     expect(decided.size, [...decided].join('; ')).toBeGreaterThanOrEqual(found.length - 1)
+  })
+}
+
+/** The two pixels either side of where the `lines` table's tinted column meets its divider, and the two lines' colors. */
+function boundary() {
+  const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true})
+  if (!canvas) throw new Error('No canvas')
+  const rgb = (color: string) => {
+    canvas.clearRect(0, 0, 1, 1)
+    canvas.fillStyle = color
+    canvas.fillRect(0, 0, 1, 1)
+    return Array.from(canvas.getImageData(0, 0, 1, 1).data.slice(0, 3))
+  }
+  const row = document.querySelector('[data-lines-table="lines"] [data-entity-id="alpha"]')
+  const [tinted, divided] = [row?.children.item(2), row?.children.item(3)]
+  if (!tinted || !divided) throw new Error('No tinted column beside a divider')
+  const box = divided.getBoundingClientRect()
+  const y = box.top + box.height / 2
+  return {
+    points: [
+      {x: box.left - 0.5, y},
+      {x: box.left + 0.5, y},
+    ],
+    hairline: rgb(getComputedStyle(tinted).getPropertyValue('--pk-table-hairline').trim()),
+    divider: rgb(getComputedStyle(divided).getPropertyValue('--pk-table-edge').trim()),
+  }
+}
+
+const depth = (name: string) => tableLayerDepths(tableLinePrecedence).find(layer => layer.name === name)?.z ?? Number.NaN
+
+// One line draws the edge a tinted column shares with a divider: the kind that ranks higher. Swapping their ranks on
+// the page swaps which one it is, so the CSS follows the list there rather than a fixed choice.
+for (const colorMode of ['light', 'dark'] as const) {
+  test(`${colorMode}: where a tinted column meets a divider, the higher-ranked line draws their edge`, async ({page}) => {
+    await page.setContent(await linesPage(colorMode))
+    // Asked of the page itself: its viewport decides the ratio on a phone.
+    test.skip(
+      !Number.isInteger(await page.evaluate(() => devicePixelRatio)),
+      'At a fractional pixel ratio a one-pixel line is antialiased into the fills beside it, so its pixels say nothing about which line wins',
+    )
+    await page.evaluate(() => globalThis.showLines())
+    const scale = await page.evaluate(() => devicePixelRatio)
+    const sample = async () => {
+      const {points, hairline, divider} = await page.evaluate(boundary)
+      const png = (await page.screenshot({fullPage: true, scale: 'device'})).toString('base64')
+      const [before, after] = await page.evaluate(pixelsAt, {png, points, scale})
+      return {hairline, divider, before: before ?? [], after: after ?? []}
+    }
+    const ranked = await sample()
+    expect(distance(ranked.after, ranked.divider), 'the divider draws the edge').toBeLessThan(sameColor)
+    expect(distance(ranked.before, ranked.hairline), "the tinted column's end hairline gives way").toBeGreaterThanOrEqual(sameColor)
+
+    await page.evaluate(
+      ranks => {
+        const root = document.querySelector<HTMLElement>('.pk')
+        root?.style.setProperty('--pk-table-layer-divider', String(ranks.hairline))
+        root?.style.setProperty('--pk-table-layer-column-hairline', String(ranks.divider))
+      },
+      {divider: depth('divider'), hairline: depth('column-hairline')},
+    )
+    const swapped = await sample()
+    expect(distance(swapped.before, swapped.hairline), "swapped, the tinted column's end hairline draws the edge").toBeLessThan(sameColor)
+    expect(distance(swapped.after, swapped.divider), 'swapped, the divider gives way').toBeGreaterThanOrEqual(sameColor)
   })
 }

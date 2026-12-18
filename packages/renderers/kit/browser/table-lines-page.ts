@@ -1,7 +1,8 @@
-// The table lines page's script (table-lines.spec.ts bundles it): three `DataTable`s whose rows and columns put every
+// The table lines page's script (table-lines.spec.ts bundles it): four `DataTable`s whose rows and columns put every
 // pair of the table's line kinds side by side or across each other, in the diff, each row's change in its heading.
 // `lines`: unchanged rows only. `changes`: added, unchanged, modified around a changed cell, removed. `held`: rows
-// modified around a changed cell first and last, an unchanged one between. Each has a tinted column and, after it, a
+// modified around a changed cell first and last, an unchanged one between. `ringed`: a selected row (the SDK's ring,
+// whose stylesheet the spec adds) under the heading. Each has a tinted column and, after it, a
 // column with a divider.
 import {createElement as h} from 'react'
 import {flushSync} from 'react-dom'
@@ -35,6 +36,7 @@ const modified = (name: string): TableRow<Service> => ({id: name, before: servic
 
 const tables: Record<string, TableRow<Service>[]> = {
   lines: [unchanged('alpha'), unchanged('bravo')],
+  ringed: [unchanged('ringed'), unchanged('plain')],
   changes: [
     {id: 'added', after: service('added'), status: 'added'},
     unchanged('steady'),
@@ -76,4 +78,6 @@ globalThis.showLines = () => {
       ),
     )
   })
+  // The SDK marks the selected entity's unit; the ring stylesheet draws its ring.
+  document.querySelector('[data-lines-table="ringed"] [data-entity-id="ringed"]')?.setAttribute('data-projections-ring-selected', '')
 }

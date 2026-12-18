@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync, readdirSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
-import {tableLayerDepths, tableLayerLists, tableLinePrecedence} from '../src/table-layers.ts'
+import {tableLayerDepths, tableLayerLists, tableLinePrecedence, unhonoredOrders} from '../src/table-layers.ts'
 
 const styles = fileURLToPath(new URL('../styles/', import.meta.url))
 const tableStyles = readdirSync(styles).filter(name => /^table(?:-(?!layers\.generated).*)?\.css$/u.test(name))
@@ -74,6 +74,18 @@ test('where two lines meet, the line precedence puts the one decided on top', ()
   const meeting = names.flatMap((a, index) => names.slice(index + 1).map(b => [a, b].toSorted().join(' and ')))
   const open = meeting.filter(pair => !decided.has(pair) && !pair.includes('frame-top') && !pair.includes('ring'))
   assert.deepEqual(open, [])
+})
+
+test("the list orders no line where the CSS can't draw it", () => {
+  assert.deepEqual(unhonoredOrders(), [])
+  // A column's lines are drawn inside its row, so ranking one above a line another row draws is refused, named.
+  const hairline = tableLinePrecedence.layers.filter(layer => layer.name === 'column-hairline')
+  const layers = [...hairline, ...tableLinePrecedence.layers.filter(layer => layer.name !== 'column-hairline')]
+  assert.ok(
+    unhonoredOrders({...tableLinePrecedence, layers}).includes(
+      "column-hairline ranks above frame-foot, but a column's lines are drawn inside its row, under frame-foot",
+    ),
+  )
 })
 
 test("every z-index in the table's CSS is a layer from the lists, never a number of its own", () => {

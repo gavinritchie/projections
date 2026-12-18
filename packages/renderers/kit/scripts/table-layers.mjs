@@ -4,10 +4,11 @@
 // and fails if either is out of date.
 // Usage: node packages/renderers/kit/scripts/table-layers.mjs [--check]
 import {spawnSync} from 'node:child_process'
-import {readFileSync, writeFileSync} from 'node:fs'
-import {dirname, join, relative} from 'node:path'
+import {existsSync, readFileSync, writeFileSync} from 'node:fs'
+import {createRequire} from 'node:module'
+import {dirname, join, relative, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {tableLayerDepths, tableLayerLists} from '../src/table-layers.ts'
+import {tableLayerDepths, tableLayerLists, unhonoredOrders} from '../src/table-layers.ts'
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), '..')
 const root = join(kit, '..', '..', '..')
@@ -15,9 +16,14 @@ const cssPath = join(kit, 'styles', 'table-layers.generated.css')
 const guidePath = join(root, 'docs', 'guides', 'renderer-kit-tables.md')
 const [start, end] = ['<!-- table-layers:start -->', '<!-- table-layers:end -->']
 
+// The formatter's own script, run by this Node: npm's `.bin` shims aren't executables on Windows.
+const oxfmt = join(dirname(createRequire(join(root, 'package.json')).resolve('oxfmt/package.json')), 'bin', 'oxfmt')
+
 /** `text` as the repository's formatter writes the file at `path`. */
 function formatted(path, text) {
-  const result = spawnSync(join(root, 'node_modules', '.bin', 'oxfmt'), [`--stdin-filepath=${path}`], {
+  // Relative and with forward slashes, as oxfmt matches its configuration's paths on any platform.
+  const file = relative(root, path).split(sep).join('/')
+  const result = spawnSync(process.execPath, [oxfmt, `--stdin-filepath=${file}`], {
     input: text,
     encoding: 'utf8',
     cwd: root,
@@ -59,12 +65,18 @@ function guide() {
   return text.slice(0, from) + guideRegion() + text.slice(to + end.length)
 }
 
+const unhonored = unhonoredOrders()
+if (unhonored.length) throw new Error(`src/table-layers.ts orders lines the CSS can't draw:\n${unhonored.join('\n')}`)
+
 const outputs = [
   [cssPath, formatted(cssPath, css())],
   [guidePath, formatted(guidePath, guide())],
 ]
 const check = process.argv.includes('--check')
-const stale = outputs.filter(([path, text]) => readFileSync(path, 'utf8') !== text).map(([path]) => relative(root, path))
+// A missing output is out of date too, so generating restores it.
+const stale = outputs
+  .filter(([path, text]) => !existsSync(path) || readFileSync(path, 'utf8') !== text)
+  .map(([path]) => relative(root, path))
 if (check) {
   if (stale.length) {
     console.error(`Out of date with src/table-layers.ts: ${stale.join(', ')}. Run node packages/renderers/kit/scripts/table-layers.mjs`)

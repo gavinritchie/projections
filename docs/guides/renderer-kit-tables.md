@@ -161,7 +161,8 @@ Each row is layered by the kind of line it draws: an unchanged row's rules, a
 changed row's hue, the heading's rule, and so on. A row's sides are the frame's
 sides there, drawn in the row's own kind. A column's own lines (a tinted
 column's hairlines, a divider) cross a row's rules only where they rank above
-them.
+them. They are drawn inside their row, so they can't rank above a line another
+row or the frame draws; the generator refuses a list that asks for that.
 
 The heading's rule ranks above the rows because of
 [#71](https://github.com/githubnext/projections/pull/71). The rule under the

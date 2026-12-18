@@ -63,8 +63,16 @@
   --pk-table-tint: color-mix(in srgb, var(--band) calc(var(--pk-table-tint-amount) * (1 - var(--emphasis, 1))), transparent);
   --pk-table-hairline: color-mix(in srgb, var(--pk-region-edge) var(--pk-region-amount), var(--border-emphasis));
 }
-.pk .pk-table > .pk-table-row > .pk-table-cell[data-tint]:has(+ :is([data-tint], [data-divider])) {
+.pk .pk-table > .pk-table-row > .pk-table-cell[data-tint]:has(+ [data-tint]) {
   --pk-table-trail: 0 0 transparent;
+}
+/*
+ * Where a tinted column's end meets a divider, one line draws their shared edge: the kind that ranks higher in
+ * `tableLinePrecedence` (a stroke where it does, 1, none where it doesn't, 0).
+ */
+.pk .pk-table > .pk-table-row > .pk-table-cell[data-tint]:has(+ [data-divider]) {
+  --pk-table-trail: inset calc(-1 * var(--stroke) * clamp(0, var(--pk-table-layer-column-hairline) - var(--pk-table-layer-divider), 1)) 0 0
+    var(--pk-table-hairline);
 }
 /* A tinted first column's start is the frame's left edge, which it draws in place of a hairline, as any first cell does. */
 .pk .pk-table > .pk-table-row > .pk-table-cell[data-tint]:first-child {
@@ -91,6 +99,10 @@
  */
 .pk .pk-table > .pk-table-row > .pk-table-cell[data-divider] {
   --pk-table-lead: inset var(--stroke-strong) 0 0 var(--pk-table-edge);
+}
+.pk .pk-table > .pk-table-row > .pk-table-cell[data-tint] + .pk-table-cell[data-divider] {
+  --pk-table-lead: inset calc(var(--stroke-strong) * clamp(0, var(--pk-table-layer-divider) - var(--pk-table-layer-column-hairline), 1)) 0 0
+    var(--pk-table-edge);
 }
 .pk .pk-table[data-frozen] > .pk-table-row > .pk-table-cell:first-child:has(+ :is([data-divider], [data-tint])) {
   box-shadow: inset var(--stroke) 0 0 var(--pk-table-edge);

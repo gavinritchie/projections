@@ -98,6 +98,25 @@ export const tableGroupLayers: TableLayerList = {
   ],
 }
 
+/** The kinds a column draws (`--pk-table-column-lines`, table-columns.css), the rest being drawn by rows and the frame. */
+export const tableColumnLineKinds: readonly string[] = ['divider', 'column-hairline']
+
+/**
+ * The orders of `tableLinePrecedence` the CSS can't draw, each a sentence naming the pair: a column's lines are drawn in
+ * its row's stacking context, so they can reach over that row's own rules (the `base` kind) but never over a line drawn
+ * by another row or the frame. Each column kind must rank below every kind but the base and the other column kinds.
+ */
+export function unhonoredOrders(list: TableLayerList = tableLinePrecedence): string[] {
+  const depths = tableLayerDepths(list)
+  const columns = depths.filter(({name}) => tableColumnLineKinds.includes(name))
+  const others = depths.filter(({name}) => name !== list.base && !tableColumnLineKinds.includes(name))
+  return columns.flatMap(column =>
+    others
+      .filter(other => column.z > other.z)
+      .map(other => `${column.name} ranks above ${other.name}, but a column's lines are drawn inside its row, under ${other.name}`),
+  )
+}
+
 /** Every list, in the order the generated CSS and the guide set them out. */
 export const tableLayerLists: readonly TableLayerList[] = [tableLinePrecedence, tableRowLayers, tableGroupLayers]
 
