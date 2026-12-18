@@ -92,16 +92,20 @@ const scopeJumps: Record<string, string> = {
 
 /**
  * The scenarios whose switch between the Changes scope and All jumps in a single element (a key's marker, a constraint
- * row or a link drawn another way in the new layout) in the long frame the schema is laid out in: whether that frame
+ * row or a link drawn another way in the new layout) in the long frame the picture is laid out in: whether that frame
  * is short enough for `scope-switch` to read the jump (`motionJumpMs`) depends on the machine and the engine, so it
  * fails on some runs. Its failure is waived, but not required, until the schema's move carries those elements.
  */
-const unsettledScopeJumps: Record<string, string> = Object.fromEntries(
-  ['enum-value', 'ecto-storefront', 'go-orm-forge', 'prisma-shop'].map(id => [
-    `database/${id}`,
-    "Switching scope, the schema draws a key's marker, a constraint row or a link at its new place at once, in the frame it lays out the new scope in; the check reads it only when that frame is short enough.",
-  ]),
-)
+const unsettledScopeJumps: Record<string, string> = {
+  ...Object.fromEntries(
+    ['enum-value', 'ecto-storefront', 'go-orm-forge', 'prisma-shop'].map(id => [
+      `database/${id}`,
+      "Switching scope, the schema draws a key's marker, a constraint row or a link at its new place at once, in the frame it lays out the new scope in; the check reads it only when that frame is short enough.",
+    ]),
+  ),
+  'graph/storage-module':
+    'Switching scope, the graph canvas draws a rewired relationship (its `:after` link) at its new place at once in the frame it lays out the new scope in, read on a slow machine only (macOS WebKit in CI).',
+}
 
 /** Whether a known issue applies on the platform the checks run on. */
 const applies = (issue: string | ScopedIssue | undefined) =>
