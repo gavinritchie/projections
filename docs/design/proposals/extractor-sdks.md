@@ -19,7 +19,9 @@ language-neutral post-processing alternative is described and deferred.
 **What it optimizes for** ([principles](#what-it-optimizes-for)). Correctness
 first, then ergonomic customization: a team extends an integration in a language
 it already uses. Working with no setup ranks far below both and isn't a goal of
-its own.
+its own. And Projections runs code, as a test runner does: the design doesn't
+try to avoid running code, so extensions run under today's conservative
+`--trust` model ([trust](#trust)).
 
 **Integrations are extensions**
 ([integrations as extensions](#integrations-as-extensions)). Core, the Rust CLI,
@@ -117,9 +119,10 @@ on a demonstrated gap ([option B](#option-b-post-processing-in-any-language)).
 
 **Decided**: the model, recorded in [decided](#decided). Its details are
 [open questions](#open-questions), ordered by the principles: local comparisons
-across installs, trust, registry publishing (each with a proposed answer),
-references across extensions, expressions inside an extension's options, the
-bundled set, the protocol's transport and renderers.
+across installs and registry publishing (each with a proposed answer), trust on
+machines that aren't the code author's, references across extensions,
+expressions inside an extension's options, the bundled set, the protocol's
+transport and renderers.
 
 ## Integrations as extensions
 
@@ -147,6 +150,28 @@ In order:
 
 A decision that trades setup for correctness or ergonomics takes correctness or
 ergonomics.
+
+### Trust
+
+Projections is like a test runner. Running Jest or xUnit runs a project's code
+and its dependencies, which nobody reviewed line by line, and needs no flag to
+say so. Projections runs code too, extensions and their dependencies included,
+and the design doesn't try to avoid that; avoiding it isn't worth the trade.
+
+It keeps today's conservative model, which suits a fast-moving project that may
+still have security problems nobody has found: an extension is code from the
+repository's installed dependencies, so it runs under `--trust`, as a custom
+extractor does. That's a documented, minor regression from built-ins, which run
+without `--trust` when they only read files, and each moved built-in's migration
+note says so. A built-in that runs the project's toolchain, such as `dotnet-di`,
+needs `--trust` already.
+
+Where trust matters by design is where the machine running Projections isn't the
+code author's: CI for a pull request from a fork, and hosted views or other
+services that extract someone else's repository. That's the scope of the
+[open question](#open-questions) about trust. Declaring an extension's access,
+so that one that only reads files could run sandboxed without `--trust` where
+its runtime can enforce that, is a possible later refinement, not a requirement.
 
 ### One seam: the extension protocol
 
@@ -340,9 +365,8 @@ found three more requirements:
 - **Extensions version on their own.** The versions gate holds every workspace
   in this repository at the CLI's version; an extension published from it needs
   its own version, and the gate has to exempt it.
-- **Trust doesn't tell a published extension from a team's script.** Every
-  custom command needs `--trust` today, even a published extension that only
-  reads files. See the [open question](#open-questions) about trust.
+- **Extensions run under `--trust`**, as every custom command does today, even a
+  published extension that only reads files. That's accepted ([trust](#trust)).
 
 ### Bundled extensions for language-neutral formats
 
@@ -1798,7 +1822,11 @@ The owner's decisions:
     doesn't also target `net8.0`: that would keep today's reach (the helper
     alone needs .NET SDK 8.0.100 or newer) at the cost of a second target to
     build and test.
-16. **Rules run natively, in core.** Tier 2 rules run on the rules interpreter
+16. **Trust: today's conservative model** (2026-12-18). Projections runs code,
+    as a test runner does. Extensions run under `--trust`, a documented, minor
+    regression from built-ins; trust by declared access is at most a later
+    refinement ([trust](#trust)).
+17. **Rules run natively, in core.** Tier 2 rules run on the rules interpreter
     natively: the same crate, standard library, checker and cost meter as
     `rules.wasm`, which a test holds to the same results, with no I/O functions
     by construction, in a worker process under an extractor's memory ceiling and
@@ -1811,8 +1839,8 @@ The owner's decisions:
 
 The model is decided; these details aren't. They're ordered by
 [the principles](#what-it-optimizes-for): correctness first, then ergonomics,
-then the rest. The first three come with proposed answers, marked as proposals
-for the owner to accept or change.
+then the rest. Two come with proposed answers, marked as proposals for the owner
+to accept or change.
 
 - **Local comparisons across installs** (correctness and ergonomics). In CI each
   side comes from its own commit's artifact. A local comparison of two revisions
@@ -1831,19 +1859,13 @@ for the owner to accept or change.
   falls back to the other side's extension. This is local only: in CI, the
   invariant still holds.
 
-- **Trust** (safety, not setup). Running an extension is running code from the
-  repository's dependencies, and today every custom command needs `--trust`.
-
-  _Proposed:_ trust by declared access. An extension's manifest declares what it
-  does. One that declares it only reads the repository's files, and whose
-  runtime can enforce that (Node's permission model, with reads limited to the
-  checkout and no child processes, network or workers), runs without `--trust`,
-  confined to that. Everything else needs `--trust`, as a custom extractor does
-  today: an extension that runs the project's code or tools (the .NET helper,
-  the Prisma prototype's `emit` option, which declares it), one whose runtime
-  can't enforce a declaration, and every local extension in the repository.
-  Bundled extensions keep today's rules. An extension that breaks its
-  declaration fails its extraction, never quietly succeeds.
+- **Trust where the machine isn't the code author's** (safety). Extensions run
+  under today's `--trust` model ([trust](#trust)), and that's decided. What's
+  open is the narrower case: CI for a pull request from a fork, and hosted views
+  or other services that extract someone else's repository, where running that
+  repository's extensions means running code its author chose on a machine they
+  don't own. Whether those surfaces read only published artifacts, extract in an
+  isolated runner, or refuse extensions is to be decided.
 
 - **Registry publishing** (whether extensions can be installed at all). Registry
   ownership and approval are [deferred](#per-ecosystem). npm can install an
