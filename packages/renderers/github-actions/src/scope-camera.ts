@@ -1,10 +1,8 @@
 // The view across a switch between the Changes scope and All: the stage keeps the scale it drew, and a card the person
 // was looking at stays where it was on screen while the rest move to the new layout around it (`morphLayout`).
-import {useLayoutEffect, useRef, useState, type RefObject} from 'react'
-import {glideFrames, viewChangeDuration, type HeldScale} from '@githubnext/projections-renderer-kit'
-import {viewChangeAnimationId} from '@githubnext/projections-renderer-sdk/presentation'
-import {startNow} from '@githubnext/projections-renderer-kit/react'
-import {cameraLeastMovePx} from './constants.js'
+import {useCallback, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import type {HeldScale} from '@githubnext/projections-renderer-kit'
+import {cameraHoldMs, cameraLeastMovePx} from './constants.js'
 
 /**
  * The drawn scale to hold while a new scope's layout lands (`StageZoomOptions.hold`): the scale drawn as the switch
@@ -50,35 +48,53 @@ interface Seen {
   canvas: DOMRect
 }
 
+/** How far the drawing is offset from where the stage lays it out, CSS px, as a scope switch lands. */
+export interface CameraOffset {
+  x: number
+  y: number
+}
+
 /**
  * Keeps a card the person was looking at where it was on screen across a scope switch, as the graph canvas does, while
  * the rest move around it. As the switch begins (`switching`) it notes where every card and the canvas are; once the
  * new scope's layout is drawn (`laidScope` changes), it scrolls so the card both layouts draw that showed most of
- * itself in the view is where the new layout puts it under where it was. The cards start their move where the old layout put
- * them (`morphLayout`), so the drawing is offset by how far the scroll moved the canvas, and that offset glides away on
- * the view change clock, as long as the cards' own move (`viewChangeDuration` of the farthest card's travel): the kept
- * card stays put, and what the scroll couldn't take it moves by. With the scale held (`useHeldScale`), every card both
- * layouts draw starts where the person saw it. `keep` tells the stage the view was placed (`StageZoom.keep`).
+ * itself in the view is where the new layout puts it under where it was. The cards start their move where the old layout
+ * put them (`morphLayout`), so the drawing is drawn `offset` away from where the stage lays it out, by how far the
+ * scroll moved the canvas: draw it at `offset` times `1 - mix` of the cards' own move (`ViewMorphing.mix`), so the kept
+ * card stays put on the cards' own clock, and add the offset to how far they travel (`travel`), which times the move.
+ * While the drawing is offset (`morphing`, until at most `cameraHoldMs`), later commits whose fit or padding move it in
+ * the stage are scrolled back. Under reduced motion it only scrolls. `keep` tells the stage the view was placed.
  */
 export function useKeptView(
   scroller: RefObject<HTMLElement | null>,
   canvas: RefObject<HTMLElement | null>,
-  switching: boolean,
-  laidScope: string,
+  view: {switching: boolean; laidScope: string; morphing: boolean; reducedMotion: boolean},
   keep: () => void,
-): void {
+): {offset: CameraOffset | undefined; travel: () => number} {
+  const {switching, laidScope, morphing, reducedMotion} = view
   const before = useRef<Seen>(undefined)
   const landed = useRef(laidScope)
-  // While the switch lands: where the drawing is in the stage, unmoved by the glide (layout px less the scroll), and
-  // until when it is held there, as the stage's fit and padding catch up with the new layout in later commits.
-  const held = useRef<{x: number; y: number; until: number}>(undefined)
+  const [offset, setOffset] = useState<CameraOffset>()
+  // Until the cards' move ends: where the drawing is laid out in the stage, and when the switch landed.
+  const held = useRef<{x: number; y: number; at: number; moved: boolean}>(undefined)
+  const travelled = useRef(0)
+  useLayoutEffect(() => {
+    if (switching && canvas.current && !before.current) {
+      before.current = {cards: cardBoxes(canvas.current), canvas: canvas.current.getBoundingClientRect()}
+    }
+    // A switch taken back before it landed (`useLaidOutScope`) lands nowhere: what it noted is the next one's to note.
+    if (!switching && landed.current === laidScope) before.current = undefined
+  }, [switching, laidScope, canvas])
   useLayoutEffect(() => {
     const hold = held.current
     const element = scroller.current
     const drawing = canvas.current
     if (!hold || !element || !drawing) return
-    if (performance.now() > hold.until) {
+    hold.moved ||= morphing
+    // Its offset is drawn only while the cards move, so it needn't be cleared here: the next landing replaces it.
+    if ((hold.moved && !morphing) || performance.now() - hold.at > cameraHoldMs) {
       held.current = undefined
+      travelled.current = 0
       return
     }
     const at = placedIn(drawing, element)
@@ -87,52 +103,32 @@ export function useKeptView(
     keep()
   })
   useLayoutEffect(() => {
-    if (switching && canvas.current && !before.current) {
-      before.current = {cards: cardBoxes(canvas.current), canvas: canvas.current.getBoundingClientRect()}
-    }
-  }, [switching, canvas])
-  useLayoutEffect(() => {
     if (landed.current === laidScope) return
     landed.current = laidScope
     const was = before.current
     before.current = undefined
+    setOffset(undefined)
+    travelled.current = 0
     const element = scroller.current
     const drawing = canvas.current
-    const content = drawing?.parentElement
-    if (!was || !element || !drawing || !content) return
+    if (!was || !element || !drawing) return
     // Drawn now at rest in the new layout: the cards' own move starts in a later effect.
-    const placed = drawing.getBoundingClientRect()
     const now = cardBoxes(drawing)
-    const view = element.getBoundingClientRect()
+    const viewport = element.getBoundingClientRect()
     // The card both layouts draw that shows most of itself in the view: the one the person was most likely reading.
     const kept = [...was.cards]
-      .filter(([id, box]) => now.has(id) && shownArea(box, view) > 0)
-      .toSorted(([, a], [, b]) => shownArea(b, view) - shownArea(a, view))[0]
+      .filter(([id, box]) => now.has(id) && shownArea(box, viewport) > 0)
+      .toSorted(([, a], [, b]) => shownArea(b, viewport) - shownArea(a, viewport))[0]
     const box = kept && now.get(kept[0])
     if (kept && box) element.scrollBy({left: box.left - kept[1].left, top: box.top - kept[1].top, behavior: 'instant'})
     keep()
-    // The farthest a card travels within the drawing, CSS px, as the cards' move times itself.
-    let travel = 0
-    for (const [id, old] of was.cards) {
-      const moved = now.get(id)
-      if (moved) {
-        travel = Math.max(
-          travel,
-          Math.hypot(moved.left - placed.left - (old.left - was.canvas.left), moved.top - placed.top - (old.top - was.canvas.top)),
-        )
-      }
-    }
-    const duration = viewChangeDuration(travel)
-    held.current = {...placedIn(drawing, element), until: performance.now() + duration}
+    if (reducedMotion) return
     const after = drawing.getBoundingClientRect()
-    const offset = {x: was.canvas.left - after.left, y: was.canvas.top - after.top}
-    if (Math.max(Math.abs(offset.x), Math.abs(offset.y)) < cameraLeastMovePx) return
-    const frames = glideFrames({key: content, offset, arrives: false, opens: false}, duration)
-    startNow(
-      content.animate(
-        frames.map(({offset: at, x, y}) => ({offset: at, transform: `translate(${x}px, ${y}px)`})),
-        {duration, id: viewChangeAnimationId, composite: 'add'},
-      ),
-    )
-  })
+    const shift = {x: was.canvas.left - after.left, y: was.canvas.top - after.top}
+    held.current = {...placedIn(drawing, element), at: performance.now(), moved: false}
+    if (Math.max(Math.abs(shift.x), Math.abs(shift.y)) < cameraLeastMovePx) return
+    travelled.current = Math.hypot(shift.x, shift.y)
+    setOffset(shift)
+  }, [laidScope, scroller, canvas, keep, reducedMotion])
+  return {offset, travel: useCallback(() => travelled.current, [])}
 }

@@ -55,3 +55,8 @@ export const openingMargin = 12
 
 /** The least the view moves across a scope switch, CSS px, for it to glide there: less is rounding, drawn in place. */
 export const cameraLeastMovePx = 0.5
+/**
+ * The longest the drawing is held where a scope switch left it, ms, should the cards' move not start: longer than the
+ * longest view change (a second).
+ */
+export const cameraHoldMs = 1500

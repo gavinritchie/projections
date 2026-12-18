@@ -11,6 +11,7 @@ import {
   useOpeningFloor,
   usePaintGate,
   useScrolledPadding,
+  useLaidOutScope,
   useStageZoom,
   useViewMorph,
   type RendererProps,
@@ -74,12 +75,7 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
   // A switch between Changes and All keeps the old scope's layout drawn, busy, until the new one's arrives, then moves
   // the cards and arrows from one to the other (`morphLayout`). `laidScope` is the scope of the layout drawn.
   const scopeKey = props.scope ? 'changes' : 'all'
-  const [laidScope, setLaidScope] = useState(scopeKey)
-  if (laidOut && laidScope !== scopeKey) setLaidScope(scopeKey)
-  const [held, setHeld] = useState(laidOut)
-  if (laidOut && held !== laidOut) setHeld(laidOut)
-  const switching = !laidOut && laidScope !== scopeKey
-  const ready = laidOut ?? (switching ? held : undefined)
+  const {layout: ready, laidScope, switching} = useLaidOutScope(scopeKey, laidOut)
   // One object per layout: a new one every render would make a new padding, and so a new opening, which places the view
   // there again on any render (a selection), over a view the host has just scrolled.
   const bounds = useMemo(() => (ready ? {width: ready.layout.width, height: ready.layout.height} : undefined), [ready])
@@ -124,15 +120,22 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
   const hold = useHeldScale(switching, scopeKey, drawnScale, fit.scale, morphing)
   const {zoom, scale, keep} = useStageZoom(scroller, props.onAction, fit.scale, {floor, start, ...(hold ? {hold} : {})})
   if (drawnScale !== scale) setDrawnScale(scale)
-  useKeptView(scroller, canvas, switching, laidScope, keep)
+  const camera = useKeptView(scroller, canvas, {switching, laidScope, morphing, reducedMotion: props.reducedMotion}, keep)
   const resting = useMemo(() => ready && restingLayout(ready.layout), [ready])
-  const morph = useViewMorph(resting, laidScope, (from, to, mix) => (from && to ? morphLayout(from, to, mix) : to), {
+  // The cards each arrow joins, so one only the new layout draws stays on its cards while they move.
+  const ends = useMemo(() => new Map(graph.links.map(link => [link.key, {from: link.from, to: link.to}])), [graph])
+  const morph = useViewMorph(resting, laidScope, (from, to, mix) => (from && to ? morphLayout(from, to, mix, ends) : to), {
     reducedMotion: props.reducedMotion,
-    travel: (from, to) => (from && to ? layoutTravel(from, to) * scale : 0),
+    // As far as the farthest card travels in the drawing, or the drawing itself does, whichever is farther.
+    travel: (from, to) => Math.max(from && to ? layoutTravel(from, to) * scale : 0, camera.travel()),
     document: props.scope?.all ?? model,
   })
   if (morphing !== morph.moving) setMorphing(morph.moving)
   const moving = morph.frame
+  // Where the kept card stays: the drawing's offset, gone by the end of the cards' move, on its clock.
+  const rest = 1 - morph.mix
+  const cameraStyle: CSSProperties =
+    camera.offset && morph.moving ? {transform: `translate(${camera.offset.x * rest}px, ${camera.offset.y * rest}px)`} : {}
   if (!graph.nodes.length) {
     // A side without the workflow file says the change adds or removes it: it isn't a workflow without jobs.
     const shown = comparing && side !== 'diff' ? side : undefined
@@ -164,7 +167,7 @@ export function WorkflowView(props: RendererProps<typeof accepts>) {
         data-orientation={orientation}
         aria-busy={switching ? 'true' : undefined}
       >
-        <div className="gha-zoom" style={bounds ? {width: bounds.width * scale, height: bounds.height * scale} : {}}>
+        <div className="gha-zoom" style={{...(bounds ? {width: bounds.width * scale, height: bounds.height * scale} : {}), ...cameraStyle}}>
           <div
             ref={canvas}
             className="gha-canvas"

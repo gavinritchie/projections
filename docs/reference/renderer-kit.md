@@ -7844,6 +7844,20 @@ KitRenderer({ component: Renderer, options }: { component: ComponentType<Rendere
 
 Connects a kit renderer component to its host through the renderer frame protocol.
 
+### `LaidOutScope`
+
+```ts
+interface LaidOutScope<L>
+```
+
+A layout to draw across a scope switch (`useLaidOutScope`).
+
+| Member | Signature | Description |
+|---|---|---|
+| `laidScope` | `laidScope: string` | The scope `layout` was laid out for: key `useViewMorph` on it, so the view moves once the new layout arrives. |
+| `layout` | `layout: L \| undefined` | What to draw: the layout laid out for the scope asked for, or while it is laid out, the one drawn before. |
+| `switching` | `switching: boolean` | Whether a new scope is being laid out while the old one's layout is drawn: draw it busy. |
+
 ### `LineLimitedText`
 
 ```ts
@@ -8220,6 +8234,38 @@ are held together, so the arrow never ends a line with nothing after it. The roo
 stem is the row's one gap (`space-1`), so the two read as one. Give the root's classes and data attributes (a
 change's `data-projections-changed-value`) in `className` and `attributes`; `text` for values that are text, not
 pills. Words for assistive technology are the values' own.
+
+### `ScopeLayout`
+
+```ts
+type ScopeLayout = { readonly from: string; readonly kind: "laying"; readonly to: string } | { readonly kind: "resting"; readonly scope: string }
+```
+
+Where a scope switch is. `resting`: the picture drawn is laid out for `scope`. `laying`: it is still the one laid out
+for `from`, while the scope last asked for, `to`, is laid out (`to` may be `from` again, when the person switched
+back before the new layout arrived).
+
+### `ScopeLayoutEvent`
+
+```ts
+type ScopeLayoutEvent = { readonly scope: string; readonly type: "asked" } | { readonly scope: string; readonly type: "laid" }
+```
+
+What moves a scope switch on.
+
+### `scopeLayoutMachine`
+
+```ts
+scopeLayoutMachine: Machine<ScopeLayout, ScopeLayoutEvent, never, never>
+```
+
+### `scopeLayoutStart`
+
+```ts
+scopeLayoutStart(scope: string): ScopeLayout
+```
+
+A switch resting on the layout of `scope`.
 
 ### `selectControlAttribute`
 
@@ -8684,6 +8730,18 @@ useKindNoun(): (kind: string) => SummaryNoun | undefined
 
 A kind's declared words in this frame, or `undefined` (see `KindNouns`).
 
+### `useLaidOutScope`
+
+```ts
+useLaidOutScope<L>(scope: string, laidOut: L | undefined): LaidOutScope<L>
+```
+
+The layout to draw of a picture laid out for each scope in the background: `laidOut`, the layout for the scope asked
+for (`scope`, as `useScopeMorph` keys it), undefined while it is laid out. Across a switch, the layout drawn before
+stays drawn (`switching`) until one for the scope last asked for arrives, however often the person switches back and
+forth meanwhile (`scopeLayoutMachine`); `laidScope` changes in the render that first draws the new layout. A layout
+laid out again for the same scope (another size, another side) is drawn as it arrives.
+
 ### `useLegend`
 
 ```ts
@@ -8777,7 +8835,7 @@ whose new scope is drawn in the render the switch makes needs none.
 ### `useScopeMorph`
 
 ```ts
-useScopeMorph<F>(frame: F, props: Pick<RendererProps, "model" | "reducedMotion" | "scope">, morph: ViewMorph<F>, travel?: (from: F, to: F) => number): { frame: F; moving: boolean }
+useScopeMorph<F>(frame: F, props: Pick<RendererProps, "model" | "reducedMotion" | "scope">, morph: ViewMorph<F>, travel?: (from: F, to: F) => number): ViewMorphing<F>
 ```
 
 `useViewMorph` keyed on the host's scope: a renderer that lays out its own picture moves it from the Changes scope's
@@ -8960,7 +9018,7 @@ and set it. Spread them: `<DataTable {...useTableProps(props)} label columns row
 ### `useViewMorph`
 
 ```ts
-useViewMorph<F>(frame: F, view: unknown, morph: ViewMorph<F>, options: ViewMorphOptions<F>): { frame: F; moving: boolean }
+useViewMorph<F>(frame: F, view: unknown, morph: ViewMorph<F>, options: ViewMorphOptions<F>): ViewMorphing<F>
 ```
 
 The frame to draw of a picture the renderer lays out itself: `frame`, or, after `view` changes (a new scope, a fold
@@ -8969,7 +9027,7 @@ change clock (`viewChangeMix`), as long as `travel` says the change needs (`view
 in its own animation frame, and a slow frame advances the change by at most its `viewMorphLeastFrames`th, so it
 still moves over several painted frames. A new `document`, and every change under reduced motion, draws `frame` at
 once; so does a change of `frame` alone (scrubbing, a resize), which moves on to it while a change is under way.
-`moving` is true while a change is under way. Mark the picture's root with the SDK's `ownViewChange`, so the page's
+`moving` is true while a change is under way, and `mix` says how far it is. Mark the picture's root with the SDK's `ownViewChange`, so the page's
 own glide leaves what is inside it alone.
 
 ### `ValueChange`
@@ -9091,6 +9149,20 @@ type ViewMorph<F> = (from: F, to: F, mix: number) => F
 ```
 
 How a renderer moves its own picture: the frame `mix` (0 to 1) of the way from one view to the next.
+
+### `ViewMorphing`
+
+```ts
+interface ViewMorphing<F>
+```
+
+What `useViewMorph` draws: the frame, whether a change is under way, and how far it is (0 to 1; 1 at rest).
+
+| Member | Signature | Description |
+|---|---|---|
+| `frame` | `frame: F` | The frame to draw. |
+| `mix` | `mix: number` | How far the change is, on the view change clock (`viewChangeMix`): draw anything else that moves with the view, such as the stage's own offset, from it, so it moves on the same clock. 1 at rest. |
+| `moving` | `moving: boolean` | Whether a change is under way. |
 
 ### `ViewMorphOptions`
 
