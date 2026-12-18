@@ -16,6 +16,12 @@ const scenario = 'github-actions/many'
 const pan = 60
 /** Most a card or arrow may move from one frame to the next while it moves, CSS px: further, it jumped. */
 const step = 120
+/**
+ * How many times slower the CPU runs while the person switches back: slow enough that the switch back lands inside a
+ * step of the move under way, as on a busy machine, where a move that kept stepping drew the new view at rest between
+ * the next move's frames.
+ */
+const slowCpu = 6
 
 async function open(page: Page) {
   const stage = await openStage(page, harnessInspector(), {
@@ -75,6 +81,8 @@ test('panning while a scope switch moves the workflow keeps the pan', async ({pa
 test('switching back before a scope switch lands moves the workflow back, nothing jumping', async ({page}, info) => {
   test.skip(info.project.name !== 'chromium-desktop', 'Reads one desktop browser.')
   const stage = await open(page)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', {rate: slowCpu})
   await stage.measure('motionStart')
   await stage.filter(all)
   await expect(scroll(page)).not.toHaveAttribute('aria-busy', 'true')
